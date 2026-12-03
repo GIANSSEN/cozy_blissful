@@ -12,6 +12,14 @@ export const AuthProvider = ({ children }) => {
   });
   const [token, setToken] = useState(() => localStorage.getItem('token') || null);
   const [role, setRole] = useState(() => localStorage.getItem('role') || null);
+  const [permissions, setPermissions] = useState(() => {
+    try {
+      const p = localStorage.getItem('permissions');
+      return p ? JSON.parse(p) : [];
+    } catch {
+      return [];
+    }
+  });
   const [avatarUrl, setAvatarUrl] = useState(() => {
     try {
       const storedUser = localStorage.getItem('user');
@@ -24,11 +32,25 @@ export const AuthProvider = ({ children }) => {
   });
   const [loading, setLoading] = useState(true);
 
-  const persistUser = (nextUser, nextRole) => {
+  const can = (permissionName) => {
+    if (!role) return false;
+    if (role.toLowerCase() === 'admin') return true;
+    return Array.isArray(permissions) && permissions.includes(permissionName);
+  };
+
+  const persistUser = (nextUser, nextRole, nextPerms) => {
     setUser(nextUser);
     if (nextRole) {
       setRole(nextRole);
       localStorage.setItem('role', nextRole);
+    }
+    if (Array.isArray(nextPerms)) {
+      setPermissions(nextPerms);
+      localStorage.setItem('permissions', JSON.stringify(nextPerms));
+    } else if (nextRole?.toLowerCase() === 'admin') {
+      const adminPerms = ['bookings', 'services', 'history', 'settings', 'analytics', 'userMgmt'];
+      setPermissions(adminPerms);
+      localStorage.setItem('permissions', JSON.stringify(adminPerms));
     }
     if (nextUser) {
       localStorage.setItem('user', JSON.stringify(nextUser));
@@ -47,7 +69,7 @@ export const AuthProvider = ({ children }) => {
       if (token) {
         try {
           const res = await API.get('/user');
-          persistUser(res.data.user, res.data.role);
+          persistUser(res.data.user, res.data.role, res.data.permissions);
         } catch (err) {
           console.error("Token verification failed", err);
           logout();
@@ -63,11 +85,11 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     try {
       const res = await API.post('/login', { email, password });
-      const { access_token, role: userRole, user: userData } = res.data;
+      const { access_token, role: userRole, user: userData, permissions: userPerms } = res.data;
 
       setToken(access_token);
       localStorage.setItem('token', access_token);
-      persistUser(userData, userRole);
+      persistUser(userData, userRole, userPerms);
 
       return { success: true, role: userRole };
     } catch (err) {
@@ -108,11 +130,11 @@ export const AuthProvider = ({ children }) => {
         };
       }
 
-      const { access_token, role: userRole, user: userData } = res.data;
+      const { access_token, role: userRole, user: userData, permissions: userPerms } = res.data;
 
       setToken(access_token);
       localStorage.setItem('token', access_token);
-      persistUser(userData, userRole);
+      persistUser(userData, userRole, userPerms);
 
       return { success: true, role: userRole };
     } catch (err) {
@@ -131,11 +153,11 @@ export const AuthProvider = ({ children }) => {
         password,
         password_confirmation: passwordConfirmation
       });
-      const { access_token, role: userRole, user: userData } = res.data;
+      const { access_token, role: userRole, user: userData, permissions: userPerms } = res.data;
 
       setToken(access_token);
       localStorage.setItem('token', access_token);
-      persistUser(userData, userRole);
+      persistUser(userData, userRole, userPerms);
 
       return { success: true, role: userRole };
     } catch (err) {
@@ -170,10 +192,12 @@ export const AuthProvider = ({ children }) => {
     setToken(null);
     setRole(null);
     setUser(null);
+    setPermissions([]);
     setAvatarUrl(null);
     localStorage.removeItem('token');
     localStorage.removeItem('role');
     localStorage.removeItem('user');
+    localStorage.removeItem('permissions');
     // Clear cart so a new user on the same device doesn't inherit the previous user's cart
     localStorage.removeItem('cb_cart_v1');
   };
@@ -223,7 +247,8 @@ export const AuthProvider = ({ children }) => {
         const p = res.data?.therapist_profile;
         persistUser(
           { ...nextUser, phone: p?.phone ?? nextUser.phone, specialty: p?.specialty ?? nextUser.specialty, notes: p?.notes ?? nextUser.notes },
-          currentRole
+          currentRole,
+          permissions
         );
         return { ok: true, message: res.data?.message };
       } catch (err) {
@@ -236,17 +261,17 @@ export const AuthProvider = ({ children }) => {
         if (err.response?.status === 422) return { ok: false, errors: serverErrors, message: err.response?.data?.message };
         // Network/server failure: still persist name/phone locally so the
         // user never loses input, but report the backend problem.
-        persistUser(nextUser, currentRole);
+        persistUser(nextUser, currentRole, permissions);
         return { ok: true, message: 'Saved on this device. Server sync failed — will retry on next save.', offline: true };
       }
     }
 
-    persistUser(nextUser, currentRole);
+    persistUser(nextUser, currentRole, permissions);
     return { ok: true, message: 'Profile updated.' };
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, role, loading, login, socialLogin, register, logout, avatarUrl, setAvatar, updateProfile }}>
+    <AuthContext.Provider value={{ user, token, role, permissions, can, loading, login, socialLogin, register, logout, avatarUrl, setAvatar, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );

@@ -20,6 +20,7 @@ import {
   CheckCircle2, Compass, Heart, MapPin,
   Banknote, Wallet, Receipt, User, Mail, Check,
   CheckCheck, ExternalLink, Sparkles, ShoppingCart,
+  Home, Building2,
 } from 'lucide-react';
 
 // ─── LUXURY DESIGN SYSTEM TOKENS ─────────────────────────────────────────────
@@ -654,6 +655,8 @@ const ReviewStep = ({
   onClientPhoneChange,
   clientAddress,
   onClientAddressChange,
+  serviceType = 'walk_in',
+  onServiceTypeChange,
   paymentMethod,
   onPaymentMethodChange,
 }) => {
@@ -681,7 +684,7 @@ const ReviewStep = ({
             One visit · {services.length} treatment{services.length > 1 ? 's' : ''} · One schedule · One payment — check details, then confirm
           </p>
         </div>
-        <span className="self-start sm:self-auto text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/80 flex items-center gap-1 shadow-xs">
+        <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/80 flex items-center gap-1 shadow-xs self-start sm:self-auto">
           <ShieldCheck className="w-3 h-3 text-emerald-600" /> Verified Salon Checkout
         </span>
       </div>
@@ -689,6 +692,81 @@ const ReviewStep = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Column: Client, Address, Payment & Notes (7 cols) */}
         <div className="lg:col-span-7 space-y-4">
+
+          {/* ── SERVICE DELIVERY MODE SELECTOR (Walk-In vs Home Service) ── */}
+          <div className="rounded-2xl p-4 sm:p-5 space-y-3 bg-white border border-slate-200/80 shadow-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-xl bg-emerald-900/10 text-emerald-800 flex items-center justify-center">
+                  {serviceType === 'home_service' ? <Home className="w-3.5 h-3.5 text-teal-700" /> : <Building2 className="w-3.5 h-3.5 text-emerald-800" />}
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">Service Delivery Mode</h4>
+                  <p className="text-[10px] text-slate-400">Choose where you wish to receive your treatment</p>
+                </div>
+              </div>
+              <span className={`text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full border ${serviceType === 'home_service' ? 'bg-teal-50 text-teal-800 border-teal-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}`}>
+                {serviceType === 'home_service' ? '🏠 Home Service' : '🏢 Walk-in / In-Spa'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => onServiceTypeChange('walk_in')}
+                className={`p-3.5 rounded-xl text-left transition-all relative border cursor-pointer flex flex-col justify-between ${
+                  serviceType === 'walk_in'
+                    ? 'border-[#bfa15f] bg-amber-50/30 shadow-xs ring-1 ring-[#bfa15f]'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${serviceType === 'walk_in' ? 'bg-[#062c22] text-[#e8cc8a]' : 'bg-slate-100 text-slate-600'}`}>
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    {serviceType === 'walk_in' && (
+                      <span className="w-4 h-4 rounded-full bg-emerald-700 text-white flex items-center justify-center">
+                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-black text-slate-900">Walk-in (Visit Salon)</p>
+                  <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                    Experience private therapy suites at our sanctuary with calming aromatherapy and herbal tea.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onServiceTypeChange('home_service')}
+                className={`p-3.5 rounded-xl text-left transition-all relative border cursor-pointer flex flex-col justify-between ${
+                  serviceType === 'home_service'
+                    ? 'border-[#bfa15f] bg-amber-50/30 shadow-xs ring-1 ring-[#bfa15f]'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${serviceType === 'home_service' ? 'bg-[#062c22] text-[#e8cc8a]' : 'bg-slate-100 text-slate-600'}`}>
+                      <Home className="w-4 h-4" />
+                    </div>
+                    {serviceType === 'home_service' && (
+                      <span className="w-4 h-4 rounded-full bg-emerald-700 text-white flex items-center justify-center">
+                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-black text-slate-900">Home Service</p>
+                  <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                    Licensed specialist travels to your home/residence with clean sanitized linens, oils, and equipment.
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+
           {/* Client Information */}
           <div className="rounded-2xl p-4 sm:p-5 space-y-3.5 bg-white border border-slate-200/80 shadow-xs">
             <div className="flex items-center justify-between">
@@ -759,29 +837,57 @@ const ReviewStep = ({
             </div>
           </div>
 
-          {/* Billing & Residence Address */}
-          <div className="rounded-2xl p-4 sm:p-5 space-y-3 bg-white border border-slate-200/80 shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-xl bg-emerald-900/10 text-emerald-800 flex items-center justify-center">
-                <MapPin className="w-3.5 h-3.5" />
+          {/* Location & Address Section — Dynamic based on Walk-In vs Home Service */}
+          <div className={`rounded-2xl p-4 sm:p-5 space-y-3 bg-white border shadow-xs transition-all ${serviceType === 'home_service' ? 'border-teal-300 ring-1 ring-teal-200/50' : 'border-slate-200/80'}`}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className={`w-7 h-7 rounded-xl flex items-center justify-center ${serviceType === 'home_service' ? 'bg-teal-100 text-teal-800' : 'bg-emerald-900/10 text-emerald-800'}`}>
+                  <MapPin className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                    {serviceType === 'home_service' ? 'Home Service Destination Address' : 'Address & Location Details'}
+                  </h4>
+                  <p className="text-[10px] text-slate-400">
+                    {serviceType === 'home_service' ? 'Where our therapist will travel for your appointment' : 'Used for client records & billing'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">Address & Location Details</h4>
-                <p className="text-[10px] text-slate-400">Used for client profile verification & salon records</p>
-              </div>
+              <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${serviceType === 'home_service' ? 'text-teal-800 bg-teal-50 border-teal-200 font-black' : 'text-slate-500 bg-slate-100 border-slate-200'}`}>
+                {serviceType === 'home_service' ? 'Required for Home Service *' : 'Optional for Walk-in'}
+              </span>
             </div>
+
+            {serviceType === 'walk_in' && (
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/70 flex items-start gap-2.5 text-[11px] text-emerald-900">
+                <Building2 className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Sanctuary Location: Cozy Blissful Spa &amp; Salon</p>
+                  <p className="text-[10px] text-emerald-700 mt-0.5">2nd Flr, Sanctuary Building, Metro Manila. Please arrive 10 minutes before your slot.</p>
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                Complete Street / Barangay / City Address
+                {serviceType === 'home_service' ? (
+                  <>Complete Home / Residence Address <span className="text-red-500">*</span></>
+                ) : (
+                  'Complete Street / Barangay / City Address (Optional)'
+                )}
               </label>
               <textarea
                 value={clientAddress}
                 onChange={(e) => onClientAddressChange(e.target.value)}
-                placeholder="e.g. Unit 402, Greenwoods Exec. Homes, Brgy. San Antonio, Pasig City"
+                placeholder={serviceType === 'home_service' ? 'e.g. Unit 402, Tower 1, Greenwoods Village, Brgy. San Antonio, Pasig City' : 'e.g. Unit 402, Greenwoods Exec. Homes, Brgy. San Antonio, Pasig City'}
                 rows={2}
-                className="w-full px-3 py-2 rounded-xl text-xs text-slate-800 bg-slate-50 border border-slate-200 focus:border-[#bfa15f] focus:bg-white focus:outline-none transition leading-relaxed resize-none shadow-xs"
+                className={`w-full px-3 py-2 rounded-xl text-xs text-slate-800 border focus:bg-white focus:outline-none transition leading-relaxed resize-none shadow-xs ${serviceType === 'home_service' && !clientAddress.trim() ? 'bg-amber-50/30 border-amber-300 focus:border-teal-600' : 'bg-slate-50 border-slate-200 focus:border-[#bfa15f]'}`}
               />
+              {serviceType === 'home_service' && (
+                <p className="text-[10px] text-teal-800 mt-1 flex items-center gap-1 font-semibold">
+                  <CheckCircle2 className="w-3 h-3 text-teal-600" /> Specialist arrives 15 mins early with sanitised massage linens, oils &amp; equipment.
+                </p>
+              )}
             </div>
           </div>
 
@@ -924,6 +1030,15 @@ const ReviewStep = ({
                 </span>
                 <span className="text-emerald-100 text-[11px] font-medium text-right tabular-nums whitespace-nowrap">{totalDuration} mins</span>
               </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="flex items-center gap-2">
+                  {serviceType === 'home_service' ? <Home className="w-3.5 h-3.5 text-[#e8cc8a] flex-shrink-0" /> : <Building2 className="w-3.5 h-3.5 text-[#e8cc8a] flex-shrink-0" />}
+                  <span className="text-white/60 text-[10px] font-bold uppercase tracking-wider">Service Mode</span>
+                </span>
+                <span className="text-[#e8cc8a] text-[11px] font-bold text-right">
+                  {serviceType === 'home_service' ? 'Home Service' : 'Walk-in (Visit Salon)'}
+                </span>
+              </div>
             </div>
 
             {/* Itemized Price Breakdown — values right-aligned tabular */}
@@ -1045,6 +1160,24 @@ const ConfirmationStep = ({ booking, onDone, onPayOnline }) => {
         )}
 
         <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-slate-500 font-semibold flex-shrink-0">Service Delivery:</span>
+          <span className="font-bold text-emerald-950 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200 text-right flex items-center gap-1">
+            {booking?.service_type === 'home_service' ? (
+              <><Home className="w-3.5 h-3.5 text-teal-700" /> Home Service</>
+            ) : (
+              <><Building2 className="w-3.5 h-3.5 text-emerald-800" /> Walk-in (Visit Salon)</>
+            )}
+          </span>
+        </div>
+
+        {booking?.service_type === 'home_service' && booking?.client_address && (
+          <div className="pt-2 border-t border-slate-100 flex items-start gap-1.5 text-[10px] text-teal-900 bg-teal-50/60 p-2 rounded-xl border border-teal-100">
+            <MapPin className="w-3.5 h-3.5 text-teal-700 flex-shrink-0 mt-0.5" />
+            <span className="leading-snug">Home Destination: <strong className="font-bold text-slate-800">{booking.client_address}</strong></span>
+          </div>
+        )}
+
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
           <span className="text-slate-500 font-semibold flex-shrink-0">Payment Mode:</span>
           <span className="font-bold text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-right">
             {methodName}
@@ -1054,13 +1187,13 @@ const ConfirmationStep = ({ booking, onDone, onPayOnline }) => {
         {isCash && (
           <div className="pt-2 border-t border-slate-100 flex items-start gap-1.5 text-[10px] font-semibold text-slate-600 leading-relaxed">
             <Banknote className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0 mt-px" />
-            <span>Cash on Visit — settle {formattedTotalPrice || 'your balance'} at the counter. Please arrive 10 minutes early.</span>
+            <span>Cash on Visit — settle {formattedTotalPrice || 'your balance'} after your session. Please be ready 10 minutes early.</span>
           </div>
         )}
 
         <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[10px] font-bold text-emerald-800">
           <UserCheck className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" />
-          <span>Specialist assigned upon salon arrival</span>
+          <span>{booking?.service_type === 'home_service' ? 'Licensed Specialist assigned and dispatched to your address' : 'Specialist assigned upon salon arrival'}</span>
         </div>
       </div>
 
@@ -1446,6 +1579,7 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
   const [clientPhone, setClientPhone] = useState('');
   const [clientEmail, setClientEmail] = useState('');
   const [clientAddress, setClientAddress] = useState('');
+  const [serviceType, setServiceType] = useState('walk_in');
   const [paymentMethod, setPaymentMethod] = useState('cash');
 
   const [slots, setSlots] = useState({ all_slots: [], booked_slots: [], available_slots: [] });
@@ -1472,7 +1606,7 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
     }
   }, [data?.available_services, initialCartItems, selectedServices.length]);
 
-  // Pre-fill date, time, notes, phone, address from cart draft
+  // Pre-fill date, time, notes, phone, address, and serviceType from cart draft
   useEffect(() => {
     if (initialDraft?.form) {
       const f = initialDraft.form;
@@ -1482,6 +1616,9 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
       if (f.name) setClientName((prev) => prev || f.name);
       if (f.phone) setClientPhone((prev) => prev || f.phone);
       if (f.address) setClientAddress((prev) => prev || f.address);
+      if (f.serviceType) {
+        setServiceType(f.serviceType === 'home' || f.serviceType === 'home_service' ? 'home_service' : 'walk_in');
+      }
     }
   }, [initialDraft]);
 
@@ -1571,7 +1708,12 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
   const canNext = () => {
     if (step === 0) return selectedServices.length > 0;
     if (step === 1) return !!selectedDate && !!selectedTime;
-    if (step === 2) return !!clientName.trim() && !!clientPhone.trim();
+    if (step === 2) {
+      const hasContact = !!clientName.trim() && !!clientPhone.trim();
+      if (!hasContact) return false;
+      if (serviceType === 'home_service' && (!clientAddress.trim() || clientAddress.trim().length < 8)) return false;
+      return true;
+    }
     return false;
   };
 
@@ -1584,6 +1726,10 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
     const digits = clientPhone.replace(/\D/g, '');
     const localDigits = digits.startsWith('63') ? digits.slice(2) : digits.startsWith('0') ? digits.slice(1) : digits;
     if (!/^9\d{9}$/.test(localDigits)) { setError('Please enter a valid PH mobile number (e.g. 0917 123 4567).'); return; }
+    if (serviceType === 'home_service') {
+      if (!clientAddress.trim()) { setError('Please provide your complete destination address for Home Service.'); return; }
+      if (clientAddress.trim().length < 8) { setError('Home service destination address is too short. Please include unit/street/barangay/city.'); return; }
+    }
     if (!['cash', 'gcash', 'maya', 'qrph', 'online'].includes(paymentMethod)) { setError('Please choose a valid payment method.'); return; }
     if (selectedServices.length === 0) { setError('Please select at least one treatment.'); return; }
     if (!selectedDate || !selectedTime) { setError('Please select a date and time slot.'); return; }
@@ -1606,6 +1752,7 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
         client_name: clientName.trim(),
         client_phone: clientPhone.trim(),
         client_address: clientAddress.trim(),
+        service_type: serviceType,
         payment_method: paymentMethod,
       });
       setConfirmedBooking(res.data.booking);
@@ -1738,6 +1885,8 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
                   onClientPhoneChange={setClientPhone}
                   clientAddress={clientAddress}
                   onClientAddressChange={setClientAddress}
+                  serviceType={serviceType}
+                  onServiceTypeChange={setServiceType}
                   paymentMethod={paymentMethod}
                   onPaymentMethodChange={setPaymentMethod}
                 />
@@ -2157,10 +2306,19 @@ const ClientDashboard = () => {
                 <CalendarCheck className="w-6 h-6" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200">
                     Next Upcoming Session
                   </span>
+                  {nextSession.service_type === 'home_service' ? (
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200 flex items-center gap-1">
+                      <Home className="w-3 h-3 text-teal-700" /> Home Service
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1">
+                      <Building2 className="w-3 h-3 text-slate-600" /> Walk-in (Visit Salon)
+                    </span>
+                  )}
                   <span className="text-xs font-mono font-bold text-slate-400">
                     #{String(nextSession.id).padStart(5, '0')}
                   </span>
@@ -2183,6 +2341,12 @@ const ClientDashboard = () => {
                     Specialist: {nextSession.therapist_name || 'Reception Matching'}
                   </span>
                 </div>
+                {nextSession.service_type === 'home_service' && nextSession.client_address && (
+                  <p className="text-xs text-teal-900 font-semibold flex items-center gap-1.5 mt-1 bg-teal-50/70 px-2.5 py-1 rounded-xl border border-teal-100 w-fit">
+                    <MapPin className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                    <span>Destination: <strong className="font-bold text-slate-800">{nextSession.client_address}</strong></span>
+                  </p>
+                )}
                 {nextSession.payment_status !== 'paid' && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-900 bg-amber-100/80 px-2.5 py-0.5 rounded-full border border-amber-300 mt-1.5 w-fit">
                     {normalizeClientMethod(nextSession.payment_method) === 'cash' ? (

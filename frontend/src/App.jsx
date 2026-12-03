@@ -13,44 +13,67 @@ import TopProgressBar from './components/ui/TopProgressBar';
 // Code-split route pages so Vite dev only transforms the active route.
 // This is the biggest cold-start win: before, all 22 pages + framer-motion +
 // gsap/lenis/xlsx were parsed on `npm run dev` startup.
+// Resilient lazy loader: if Vite dev server restarts or chunk cache is invalidated,
+// auto-reload the page once to pull the fresh module instead of crashing.
+const lazyWithRetry = (componentImport) =>
+  lazy(async () => {
+    try {
+      return await componentImport();
+    } catch (error) {
+      const msg = error?.message || '';
+      if (
+        msg.includes('Failed to fetch dynamically imported module') ||
+        msg.includes('error loading dynamically imported module')
+      ) {
+        const reloaded = sessionStorage.getItem('vite_auto_reloaded');
+        if (!reloaded) {
+          sessionStorage.setItem('vite_auto_reloaded', 'true');
+          window.location.reload();
+          return new Promise(() => {});
+        }
+      }
+      throw error;
+    }
+  });
+
 // Public Pages
-const LandingPage = lazy(() => import('./pages/LandingPage'));
-const Login = lazy(() => import('./pages/Auth/Login'));
-const Register = lazy(() => import('./pages/Auth/Register'));
-const ForgotPassword = lazy(() => import('./pages/Auth/ForgotPassword'));
-const ResetPassword = lazy(() => import('./pages/Auth/ResetPassword'));
+const LandingPage = lazyWithRetry(() => import('./pages/LandingPage'));
+const Login = lazyWithRetry(() => import('./pages/Auth/Login'));
+const Register = lazyWithRetry(() => import('./pages/Auth/Register'));
+const ForgotPassword = lazyWithRetry(() => import('./pages/Auth/ForgotPassword'));
+const ResetPassword = lazyWithRetry(() => import('./pages/Auth/ResetPassword'));
 
 // Admin Pages
-const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
-const AdminAppointments = lazy(() => import('./pages/admin/AdminAppointments'));
-const AdminCustomers = lazy(() => import('./pages/admin/AdminCustomers'));
-const AdminServices = lazy(() => import('./pages/admin/AdminServices'));
-const AdminStaff = lazy(() => import('./pages/admin/AdminStaff'));
-const AdminUserMaintenance = lazy(() => import('./pages/admin/AdminUserMaintenance'));
-const AdminAuditLogs = lazy(() => import('./pages/admin/AdminAuditLogs'));
-const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
-const AdminHistory = lazy(() => import('./pages/admin/AdminHistory'));
+const AdminDashboard = lazyWithRetry(() => import('./pages/admin/AdminDashboard'));
+const AdminAppointments = lazyWithRetry(() => import('./pages/admin/AdminAppointments'));
+const AdminCustomers = lazyWithRetry(() => import('./pages/admin/AdminCustomers'));
+const AdminServices = lazyWithRetry(() => import('./pages/admin/AdminServices'));
+const AdminStaff = lazyWithRetry(() => import('./pages/admin/AdminStaff'));
+const AdminUserMaintenance = lazyWithRetry(() => import('./pages/admin/AdminUserMaintenance'));
+const AdminAuditLogs = lazyWithRetry(() => import('./pages/admin/AdminAuditLogs'));
+const AdminSettings = lazyWithRetry(() => import('./pages/admin/AdminSettings'));
+const AdminHistory = lazyWithRetry(() => import('./pages/admin/AdminHistory'));
 
 // Therapist Pages
-const TherapistDashboard = lazy(() => import('./pages/therapist/TherapistDashboard'));
+const TherapistDashboard = lazyWithRetry(() => import('./pages/therapist/TherapistDashboard'));
 
 // Staff Pages
-const StaffDashboard = lazy(() => import('./pages/staff/StaffDashboard'));
-const StaffTherapists = lazy(() => import('./pages/staff/StaffTherapists'));
-const StaffAppointments = lazy(() => import('./pages/staff/StaffAppointments'));
+const StaffDashboard = lazyWithRetry(() => import('./pages/staff/StaffDashboard'));
+const StaffTherapists = lazyWithRetry(() => import('./pages/staff/StaffTherapists'));
+const StaffAppointments = lazyWithRetry(() => import('./pages/staff/StaffAppointments'));
 
 // Client Pages
-const ClientDashboard = lazy(() => import('./pages/client/ClientDashboard'));
+const ClientDashboard = lazyWithRetry(() => import('./pages/client/ClientDashboard'));
 
 // Payment Pages (PayMongo)
-const PaymentSuccess = lazy(() => import('./pages/payment/PaymentSuccess'));
-const PaymentCancel = lazy(() => import('./pages/payment/PaymentCancel'));
+const PaymentSuccess = lazyWithRetry(() => import('./pages/payment/PaymentSuccess'));
+const PaymentCancel = lazyWithRetry(() => import('./pages/payment/PaymentCancel'));
 
 // 404 Page
-const NotFound = lazy(() => import('./pages/NotFound'));
+const NotFound = lazyWithRetry(() => import('./pages/NotFound'));
 
 // Legal — public, no auth (Meta Privacy Policy URL must be crawlable)
-const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const PrivacyPolicy = lazyWithRetry(() => import('./pages/PrivacyPolicy'));
 
 // Lightweight route fallback — matches landing/auth luxury theme
 const RouteFallback = () => (

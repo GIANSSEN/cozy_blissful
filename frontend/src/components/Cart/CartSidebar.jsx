@@ -416,6 +416,7 @@ export default function CartSidebar({ onLockChange }) {
         client_name: form.name.trim(),
         client_phone: form.phone.trim(),
         client_address: form.address.trim(),
+        service_type: form.serviceType === "home" ? "home_service" : "walk_in",
         payment_method: "cash",
       });
       const booking = res.data?.booking;

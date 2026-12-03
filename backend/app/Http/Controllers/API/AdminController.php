@@ -1385,7 +1385,51 @@ class AdminController extends Controller
     }
 
     /**
-     * Update RBAC permissions for roles and log audit event.
+     * Get RBAC roles, system permissions, and per-user permission overrides.
+     */
+    public function getPermissions()
+    {
+        $roles = Role::with('permissions')->get();
+        $permissions = Permission::all()->pluck('name');
+
+        $rolePermissions = [];
+        foreach ($roles as $role) {
+            $rolePermissions[$role->name] = $role->permissions->pluck('name')->toArray();
+        }
+
+        // Fetch all team members (therapist & staff) plus admins with their individual authorizations
+        $teamMembers = User::whereHas('roles', function ($q) {
+            $q->whereIn('name', ['therapist', 'staff', 'admin']);
+        })
+            ->with('roles')
+            ->orderBy('name', 'asc')
+            ->get()
+            ->map(function ($u) {
+                /** @var User $u */
+                $roleName = $u->roles->first()?->name ?? 'client';
+                return [
+                    'id' => $u->id,
+                    'name' => $u->name,
+                    'email' => $u->email,
+                    'phone' => $u->phone ?? '',
+                    'role' => $roleName,
+                    'status' => $u->status ?? 'active',
+                    'specialty' => $u->specialty ?? '',
+                    'has_custom_permissions' => !is_null($u->custom_permissions),
+                    'custom_permissions' => $u->custom_permissions,
+                    'effective_permissions' => $u->getEffectivePermissions(),
+                ];
+            });
+
+        return response()->json([
+            'roles' => $rolePermissions,
+            'all_permissions' => $permissions,
+            'team_members' => $teamMembers,
+        ]);
+    }
+
+    /**
+     * Update RBAC default permissions for roles and log audit event.
      */
     public function updatePermissions(Request $request)
     {
@@ -1396,6 +1440,11 @@ class AdminController extends Controller
             $role = Role::where('name', $roleName)->first();
             if (!$role)
                 continue;
+
+            // Prevent accidentally clearing admin full permissions
+            if ($roleName === 'admin') {
+                continue;
+            }
 
             $enabledPerms = array_keys(array_filter($perms));
             // Ensure permissions exist before syncing
@@ -1425,6 +1474,97 @@ class AdminController extends Controller
     }
 
     /**
+     * Update or reset individual user authorizations (Custom Permissions).
+     */
+    public function updateUserPermissions(Request $request, $id)
+    {
+        $user = User::findOrFail($id);
+
+        // Security check: cannot alter admin permissions unless self
+        if ($user->hasRole('admin') && auth()->id() !== $user->id) {
+            return response()->json([
+                'message' => 'Administrator permissions cannot be modified.',
+            ], 403);
+        }
+
+        $resetToDefault = $request->boolean('reset', false) || $request->input('mode') === 'inherit';
+
+        if ($resetToDefault) {
+            // Revert back to inheriting role permissions
+            $user->custom_permissions = null;
+            $user->save();
+            $user->syncPermissions([]); // clears model_has_permissions
+
+            AuditLog::log('update', 'User Permissions', "Reset authorizations to role defaults for user #{$user->id} ({$user->name})", [
+                'actor' => auth()->user()?->name ?? 'System Admin',
+                'actor_role' => auth()->user()?->roles?->first()?->name ?? 'admin',
+                'module' => 'Access Control',
+                'severity' => 'info',
+                'metadata' => [
+                    'user_id' => $user->id,
+                    'user_name' => $user->name,
+                    'role' => $user->roles->first()?->name,
+                    'action' => 'reset_to_role_default'
+                ]
+            ]);
+
+            return response()->json([
+                'message' => "Authorizations for {$user->name} reset to default role permissions.",
+                'user' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->roles->first()?->name,
+                    'has_custom_permissions' => false,
+                    'custom_permissions' => null,
+                    'effective_permissions' => $user->getEffectivePermissions(),
+                ]
+            ]);
+        }
+
+        $validated = $request->validate([
+            'permissions' => 'required|array',
+            'permissions.*' => 'string',
+        ]);
+
+        $permNames = array_values(array_unique($validated['permissions']));
+
+        foreach ($permNames as $pName) {
+            Permission::firstOrCreate(['name' => $pName, 'guard_name' => 'web']);
+        }
+
+        $user->custom_permissions = $permNames;
+        $user->save();
+        $user->syncPermissions($permNames);
+
+        AuditLog::log('update', 'User Permissions', "Updated custom authorizations for user #{$user->id} ({$user->name}): " . implode(', ', $permNames), [
+            'actor' => auth()->user()?->name ?? 'System Admin',
+            'actor_role' => auth()->user()?->roles?->first()?->name ?? 'admin',
+            'module' => 'Access Control',
+            'severity' => 'info',
+            'metadata' => [
+                'user_id' => $user->id,
+                'user_name' => $user->name,
+                'role' => $user->roles->first()?->name,
+                'custom_permissions' => $permNames,
+            ]
+        ]);
+
+        return response()->json([
+            'message' => "Custom authorizations for {$user->name} saved successfully!",
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->roles->first()?->name,
+                'has_custom_permissions' => true,
+                'custom_permissions' => $user->custom_permissions,
+                'effective_permissions' => $user->getEffectivePermissions(),
+            ]
+        ]);
+    }
+
+    /**
      * Get team members (therapists and staff coordinators).
      */
     public function getTeamMembers()
@@ -1436,6 +1576,7 @@ class AdminController extends Controller
             ->orderBy('created_at', 'desc')
             ->get()
             ->map(function ($u) {
+                /** @var User $u */
                 $roleName = $u->roles->first()?->name ?? 'therapist';
                 return [
                     'id' => $u->id,
@@ -1447,6 +1588,9 @@ class AdminController extends Controller
                     'status' => $u->status ?? 'active',
                     'joined' => $u->created_at ? $u->created_at->format('Y-m-d') : date('Y-m-d'),
                     'commRate' => $roleName === 'therapist' ? 40 : null,
+                    'has_custom_permissions' => !is_null($u->custom_permissions),
+                    'custom_permissions' => $u->custom_permissions,
+                    'effective_permissions' => $u->getEffectivePermissions(),
                 ];
             });
 

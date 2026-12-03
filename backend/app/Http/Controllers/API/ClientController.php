@@ -13,6 +13,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Http\JsonResponse;
+use App\Models\AuditLog;
 use App\Mail\BookingConfirmationMail;
 use App\Traits\ValidatesBookingCapacity;
 
@@ -83,6 +86,8 @@ class ClientController extends Controller
                 'datetime'            => $first->datetime->format('Y-m-d H:i:s'),
                 'status'              => $first->status,
                 'notes'               => $first->notes,
+                'service_type'        => $first->service_type ?? 'walk_in',
+                'client_address'      => $first->client_address,
                 'payment_status'      => $paymentStatus,
                 'payment_method'      => $first->payment_method ?? 'cash',
                 'amount_paid'         => $totalPaid > 0 ? $totalPaid : ($allPaid ? $totalPrice : null),
@@ -202,6 +207,16 @@ class ClientController extends Controller
         }, $slots);
         $slotEndMinutes = array_map(fn($start) => $start + $effectiveDuration, $slotMinutes);
 
+        // Auto-cancel abandoned online checkouts older than 30 minutes to free up slots immediately
+        Appointment::where('status', 'Pending')
+            ->where('payment_method', 'online')
+            ->whereIn('payment_status', ['unpaid', 'awaiting_payment'])
+            ->where('created_at', '<', Carbon::now()->subMinutes(30))
+            ->update([
+                'status' => 'Cancelled',
+                'notes'  => DB::raw("CONCAT(COALESCE(notes, ''), ' [System: Auto-cancelled due to expired payment window]')")
+            ]);
+
         $existingAppointments = Appointment::query()
             ->select('id', 'therapist_id', 'datetime', 'service_id')
             ->with(['service:id,duration'])
@@ -282,8 +297,11 @@ class ClientController extends Controller
 
     /**
      * Create a real booking for the client (supports multiple services).
+     *
+     * @param Request $request
+     * @return JsonResponse
      */
-    public function store(Request $request)
+    public function store(Request $request): JsonResponse
     {
         $request->validate([
             'service_ids' => 'sometimes|array|min:1',
@@ -297,13 +315,31 @@ class ClientController extends Controller
             'client_name' => 'nullable|string|max:150',
             'client_phone' => 'nullable|string|max:50',
             'client_address' => 'nullable|string|max:500',
+            'service_type' => 'nullable|string|in:walk_in,home_service,salon,home',
             'payment_method' => 'nullable|string|max:50',
         ]);
 
+        /** @var User $user */
         $user = $request->user();
 
+        // Normalize service delivery type: walk_in or home_service
+        $rawType = strtolower((string) ($request->input('service_type') ?? 'walk_in'));
+        $serviceType = in_array($rawType, ['home', 'home_service'], true) ? 'home_service' : 'walk_in';
+
+        if ($serviceType === 'home_service' && !trim((string) $request->input('client_address'))) {
+            return response()->json([
+                'message' => 'Please provide your complete destination address for Home Service.',
+                'errors' => ['client_address' => ['Address is required for Home Service delivery.']],
+            ], 422);
+        }
+
+        // ── Anti-spam & active booking limits guard ───────────────────────────
+        if ($spamResponse = $this->enforceAntiSpamAndLimits($user, $request)) {
+            return $spamResponse;
+        }
+
         // Determine services: prefer service_ids array, fall back to single service_id
-        $serviceIds = $request->input('service_ids');
+        $serviceIds = (array) ($request->input('service_ids') ?: []);
         if (empty($serviceIds) && $request->filled('service_id')) {
             $serviceIds = [$request->input('service_id')];
         }
@@ -319,7 +355,7 @@ class ClientController extends Controller
         // Primary service for slot fetching / capacity check
         $primaryServiceId = $request->input('primary_service_id') ?? $serviceIds[0];
         $primaryService = $services->firstWhere('id', $primaryServiceId) ?? $services->first();
-        $totalDuration = $request->filled('total_duration') ? (int) $request->total_duration : $services->sum('duration');
+        $totalDuration = $request->filled('total_duration') ? (int) $request->total_duration : (int) $services->sum('duration');
 
         try {
             $parsedDatetime = Carbon::parse($request->datetime);
@@ -327,7 +363,7 @@ class ClientController extends Controller
             return response()->json(['message' => 'Invalid date time format.'], 422);
         }
 
-        // ── Concurrency & Capacity check (use total duration for capacity) ─────────────────────────────────────
+        // ── Concurrency & Capacity check (use total duration for capacity) ────
         if ($request->filled('therapist_id')) {
             if ($this->therapistHasConflict((int) $request->therapist_id, $parsedDatetime, $totalDuration)) {
                 return response()->json([
@@ -349,23 +385,95 @@ class ClientController extends Controller
             $user->update(['phone' => $request->client_phone]);
         }
 
-        // Validate and sanitize payment method.
-        // Accepts every channel the client UIs offer (cash / GCash / Maya /
-        // QR Ph / Online) — the same set the settlement flow records, so the
-        // booking-time choice is never silently rewritten to cash.
         $validMethods = ['cash', 'gcash', 'maya', 'qrph', 'online'];
-        $chosenMethod = in_array(strtolower($request->payment_method ?? 'cash'), $validMethods)
-            ? strtolower($request->payment_method)
+        $chosenMethod = in_array(strtolower((string) ($request->payment_method ?? 'cash')), $validMethods, true)
+            ? strtolower((string) $request->payment_method)
             : 'cash';
 
-        $combinedNotes = $this->formatBillingNotes($request, $user);
+        $combinedNotes = $this->formatBillingNotes($request, $user, $serviceType);
 
-        // ── Create appointments within transaction ─────────────────────────
-        // All sibling appointments share a booking_group_id so that payment,
-        // cancellation, and display can treat them as one logical booking.
+        // ── Create appointments within transaction ─────────────────────────────
+        $appointments = $this->createBookingGroup($user, $services, $request, $parsedDatetime, $combinedNotes, $chosenMethod, $serviceType);
+
+        // ── Single consolidated Gmail per checkout (multi-service included) ──
+        if ($user->email) {
+            try {
+                Mail::to($user->email)->send(new BookingConfirmationMail(collect($appointments)));
+            } catch (\Exception $e) {
+                Log::error('Failed to send booking confirmation email: ' . $e->getMessage());
+            }
+        }
+
+        $payload = $this->buildBookingResponse($appointments, $services, $primaryService, $totalDuration, $chosenMethod, $serviceType);
+
+        return response()->json($payload, 201);
+    }
+
+    /**
+     * Enforce anti-spam rules and check client active booking capacity.
+     */
+    private function enforceAntiSpamAndLimits(User $user, Request $request): ?JsonResponse
+    {
+        // 1. Auto-cancel abandoned online checkouts older than 30 minutes to free up slots
+        Appointment::where('status', 'Pending')
+            ->where('payment_method', 'online')
+            ->whereIn('payment_status', ['unpaid', 'awaiting_payment'])
+            ->where('created_at', '<', Carbon::now()->subMinutes(30))
+            ->update([
+                'status' => 'Cancelled',
+                'notes'  => DB::raw("CONCAT(COALESCE(notes, ''), ' [System: Auto-cancelled due to expired payment window]')")
+            ]);
+
+        // 2. Active bookings limit guard: maximum 3 active uncompleted booking groups per client
+        $activeBookingsCount = Appointment::where('client_id', $user->id)
+            ->whereIn('status', ['Pending', 'Confirmed'])
+            ->where('datetime', '>=', Carbon::now()->subHours(2))
+            ->selectRaw('COALESCE(booking_group_id, CAST(id AS text)) as group_key')
+            ->distinct()
+            ->count();
+
+        if ($activeBookingsCount >= 3) {
+            AuditLog::log(
+                'booking_limit_blocked',
+                'Appointment',
+                "Client {$user->name} (#{$user->id}) blocked: reached max limit of 3 active bookings ({$activeBookingsCount} active). Spam/hoarding prevented.",
+                [
+                    'actor'      => $user->name,
+                    'actor_role' => 'client',
+                    'severity'   => 'warning',
+                    'ip_address' => $request->ip(),
+                ]
+            );
+
+            return response()->json([
+                'message' => 'Nakaabot ka na sa limitasyon na 3 aktibong booking. Pakitapos o i-settle muna ang inyong kasalukuyang mga appointment bago mag-book muli.',
+                'error_code' => 'ACTIVE_BOOKINGS_LIMIT_REACHED',
+                'active_count' => $activeBookingsCount,
+                'max_allowed'  => 3,
+            ], 422);
+        }
+
+        return null;
+    }
+
+    /**
+     * Create appointments in a transaction sharing a group UUID.
+     *
+     * @param User $user
+     * @param \Illuminate\Database\Eloquent\Collection $services
+     * @param Request $request
+     * @param Carbon $parsedDatetime
+     * @param string $combinedNotes
+     * @param string $chosenMethod
+     * @param string $serviceType
+     * @return Appointment[]
+     */
+    private function createBookingGroup(User $user, $services, Request $request, Carbon $parsedDatetime, string $combinedNotes, string $chosenMethod, string $serviceType = 'walk_in'): array
+    {
         $groupId = (string) Str::uuid();
+        $clientAddress = $request->input('client_address') ? trim($request->input('client_address')) : null;
 
-        $appointments = \Illuminate\Support\Facades\DB::transaction(function () use ($user, $services, $request, $parsedDatetime, $combinedNotes, $chosenMethod, $groupId) {
+        return DB::transaction(function () use ($user, $services, $request, $parsedDatetime, $combinedNotes, $chosenMethod, $groupId, $serviceType, $clientAddress) {
             $created = [];
             foreach ($services as $svc) {
                 $appointment = Appointment::create([
@@ -378,50 +486,50 @@ class ClientController extends Controller
                     'booking_group_id' => $groupId,
                     'payment_status'   => 'unpaid',
                     'payment_method'   => $chosenMethod,
+                    'service_type'     => $serviceType,
+                    'client_address'   => $clientAddress,
                 ]);
                 $created[] = $appointment;
             }
 
             // Single admin notification for the entire group
             $serviceNames = $services->pluck('name')->implode(', ');
+            $modeTag = $serviceType === 'home_service' ? ' [Home Service]' : ' [Walk-in / In-Spa]';
             Notification::create([
                 'type'           => 'new_booking',
-                'title'          => 'New Booking Received',
-                'description'    => $user->name . ' — ' . $serviceNames . ' on ' . $parsedDatetime->format('M d, g:i A'),
+                'title'          => 'New ' . ($serviceType === 'home_service' ? 'Home Service' : 'Walk-in') . ' Booking Received',
+                'description'    => $user->name . ' — ' . $serviceNames . $modeTag . ' on ' . $parsedDatetime->format('M d, g:i A'),
                 'appointment_id' => $created[0]->id,
             ]);
 
+            foreach ($created as $appt) {
+                $appt->load(['client', 'therapist', 'service']);
+            }
+
             return $created;
         });
+    }
 
-        // Load relationships for response and email (ONE email for the whole group)
-        foreach ($appointments as $appt) {
-            $appt->load(['client', 'therapist', 'service']);
-        }
+    /**
+     * Format response payload for created bookings.
+     */
+    private function buildBookingResponse(array $appointments, $services, $primaryService, int $totalDuration, string $chosenMethod, string $serviceType = 'walk_in'): array
+    {
         $firstAppt = $appointments[0];
+        $groupId = $firstAppt->booking_group_id;
 
-        // Prepare multi-service response
         $serviceData = $services->map(function ($svc) {
             return [
-                'id' => $svc->id,
-                'name' => $svc->name,
-                'price' => (float) $svc->price,
+                'id'       => $svc->id,
+                'name'     => $svc->name,
+                'price'    => (float) $svc->price,
                 'duration' => (int) $svc->duration,
             ];
         })->values()->toArray();
 
-        $totalPrice = $services->sum('price');
+        $totalPrice = (float) $services->sum('price');
 
-        // ── Single consolidated Gmail per checkout (multi-service included) ──
-        if ($user->email) {
-            try {
-                Mail::to($user->email)->send(new BookingConfirmationMail(collect($appointments)));
-            } catch (\Exception $e) {
-                Log::error('Failed to send booking confirmation email: ' . $e->getMessage());
-            }
-        }
-
-        return response()->json([
+        return [
             'message' => count($appointments) === 1 ? 'Booking created successfully!' : count($appointments) . ' bookings created successfully!',
             'booking' => [
                 'id'               => $firstAppt->id,
@@ -431,18 +539,20 @@ class ClientController extends Controller
                 'services_count'   => count($appointments),
                 'therapist_name'   => $firstAppt->therapist ? $firstAppt->therapist->name : 'Awaiting Assignment',
                 'therapist_id'     => $firstAppt->therapist_id,
-                'service'          => $primaryService->name, // primary service for backward compat
-                'services'         => $serviceData, // full array for multi-service
-                'service_price'    => (float) $totalPrice,
-                'total_price'      => (float) $totalPrice,
+                'service'          => $primaryService ? $primaryService->name : 'Service',
+                'services'         => $serviceData,
+                'service_price'    => $totalPrice,
+                'total_price'      => $totalPrice,
                 'service_duration' => $totalDuration,
                 'datetime'         => $firstAppt->datetime->format('Y-m-d H:i:s'),
                 'status'           => 'Pending',
                 'notes'            => $firstAppt->notes,
+                'service_type'     => $firstAppt->service_type ?? $serviceType,
+                'client_address'   => $firstAppt->client_address,
                 'payment_status'   => 'unpaid',
                 'payment_method'   => $chosenMethod,
             ],
-        ], 201);
+        ];
     }
 
     /**
@@ -462,7 +572,7 @@ class ClientController extends Controller
             ], 422);
         }
 
-        $result = \Illuminate\Support\Facades\DB::transaction(function () use ($appt, $user) {
+        $result = DB::transaction(function () use ($appt, $user) {
             if ($appt->booking_group_id) {
                 Appointment::where('booking_group_id', $appt->booking_group_id)
                     ->where('client_id', $user->id)
@@ -536,7 +646,7 @@ class ClientController extends Controller
         }
 
         // Update datetime and reset reminder flags across all siblings in group
-        \Illuminate\Support\Facades\DB::transaction(function () use ($appt, $user, $parsedDatetime, $targetTherapistId, $request) {
+        DB::transaction(function () use ($appt, $user, $parsedDatetime, $targetTherapistId, $request) {
             $updateData = [
                 'datetime' => $parsedDatetime,
                 'reminder_24h_sent_at' => null,
@@ -573,9 +683,12 @@ class ClientController extends Controller
     /**
      * Build structured notes with client billing & address details.
      */
-    private function formatBillingNotes(Request $request, $user): string
+    private function formatBillingNotes(Request $request, $user, string $serviceType = 'walk_in'): string
     {
         $billingDetails = [];
+        $typeLabel = ($serviceType === 'home_service') ? 'Home Service (We Come To You)' : 'Walk-in (Visit Salon)';
+        $billingDetails[] = 'Service Delivery: ' . $typeLabel;
+
         if ($request->filled('client_name') && $request->client_name !== $user->name) {
             $billingDetails[] = 'Billing Name: ' . trim($request->client_name);
         }

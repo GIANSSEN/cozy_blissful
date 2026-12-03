@@ -159,6 +159,8 @@ class StaffController extends Controller
                 'datetime' => $a->datetime,
                 'status' => $a->status,
                 'notes' => $a->notes,
+                'service_type' => $a->service_type ?? 'walk_in',
+                'client_address' => $a->client_address,
                 'payment_status' => $a->payment_status ?? 'unpaid',
                 'payment_method' => $a->payment_method ?? 'cash',
                 'amount_paid' => $a->amount_paid ? (float) $a->amount_paid : null,

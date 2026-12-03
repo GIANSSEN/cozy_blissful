@@ -14,9 +14,20 @@ export default class ErrorBoundary extends React.Component {
   componentDidCatch(error, errorInfo) {
     console.error('Uncaught error caught by ErrorBoundary:', error, errorInfo);
     this.setState({ errorInfo });
+
+    // Handle stale Vite chunk / dev server restart error gracefully
+    const msg = error?.message || '';
+    if (msg.includes('Failed to fetch dynamically imported module') || msg.includes('error loading dynamically imported module')) {
+      const reloaded = sessionStorage.getItem('vite_auto_reloaded');
+      if (!reloaded) {
+        sessionStorage.setItem('vite_auto_reloaded', 'true');
+        window.location.reload();
+      }
+    }
   }
 
   handleReload = () => {
+    sessionStorage.removeItem('vite_auto_reloaded');
     window.location.reload();
   };
 

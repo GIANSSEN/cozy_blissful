@@ -140,6 +140,9 @@ class AuthController extends Controller
             'access_token' => $token,
             'token_type' => 'Bearer',
             'role' => $role,
+            'permissions' => $user->getEffectivePermissions(),
+            'has_custom_permissions' => !is_null($user->custom_permissions),
+            'custom_permissions' => $user->custom_permissions,
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,

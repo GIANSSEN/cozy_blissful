@@ -34,6 +34,7 @@ class User extends Authenticatable
         'tier',
         'status',
         'specialty',
+        'custom_permissions',
     ];
 
     /**
@@ -50,6 +51,42 @@ class User extends Authenticatable
     public function availabilities()
     {
         return $this->hasMany(TherapistAvailability::class, 'therapist_id');
+    }
+
+    /**
+     * Get the user's effective permissions.
+     * If user is admin, returns all permissions.
+     * If custom_permissions is defined (non-null array), returns the custom permissions.
+     * Otherwise, returns permissions inherited from the user's roles.
+     *
+     * @return array<string>
+     */
+    public function getEffectivePermissions(): array
+    {
+        if ($this->hasRole('admin')) {
+            return ['bookings', 'services', 'history', 'settings', 'analytics', 'userMgmt'];
+        }
+
+        if (!is_null($this->custom_permissions)) {
+            $custom = is_array($this->custom_permissions) 
+                ? $this->custom_permissions 
+                : (json_decode($this->custom_permissions, true) ?: []);
+            return array_values(array_unique($custom));
+        }
+
+        return $this->getAllPermissions()->pluck('name')->toArray();
+    }
+
+    /**
+     * Check if user has a specific permission (either by role or custom override).
+     */
+    public function hasPermission(string $permission): bool
+    {
+        if ($this->hasRole('admin')) {
+            return true;
+        }
+
+        return in_array($permission, $this->getEffectivePermissions(), true);
     }
 
     /**
@@ -72,6 +109,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'custom_permissions' => 'array',
         ];
     }
 }

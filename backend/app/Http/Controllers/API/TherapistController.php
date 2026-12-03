@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\Notification;
 use App\Models\TherapistAvailability;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
 class TherapistController extends Controller
@@ -95,6 +96,8 @@ class TherapistController extends Controller
                 'price'            => $totalPrice,
                 'datetime'         => $first->datetime->format('Y-m-d H:i:s'),
                 'notes'            => $uniqueNotes,
+                'service_type'     => $first->service_type ?? 'walk_in',
+                'client_address'   => $first->client_address,
                 'status'           => $status,
                 'payment_status'   => $first->payment_status ?? 'unpaid',
             ];
@@ -123,6 +126,10 @@ class TherapistController extends Controller
             $totalPrice = (float) $group->sum(fn($a) => (float) ($a->service->price ?? 0));
             $serviceNames = $group->map(fn($a) => $a->service ? $a->service->name : 'Massage')->implode(', ');
             $uniqueNotes = $group->pluck('notes')->filter()->unique()->implode(" | ");
+            $serviceType = $first->service_type ?? 'walk_in';
+            $locationLabel = ($serviceType === 'home_service')
+                ? ($first->client_address ? "Client Home: {$first->client_address}" : 'Client Residence (Home Service)')
+                : 'Cozy Blissful Sanctuary Suite';
 
             return [
                 'id'              => $first->id,
@@ -131,7 +138,9 @@ class TherapistController extends Controller
                 'services_count'  => $group->count(),
                 'title'           => $isMulti ? "Multi-Service Package ({$serviceNames}) Needed" : (($first->service ? $first->service->name : 'Massage') . ' Needed'),
                 'description'     => $uniqueNotes ?: 'Standard appointment booking.',
-                'location'        => 'Cozy Blissful - Main Clinic',
+                'service_type'    => $serviceType,
+                'client_address'  => $first->client_address,
+                'location'        => $locationLabel,
                 'datetime'        => $first->datetime->format('Y-m-d H:i:s'),
                 'duration'        => $totalDuration,
                 'compensation'    => '₱' . number_format($totalPrice > 0 ? $totalPrice : 749.00, 2),
@@ -244,7 +253,7 @@ class TherapistController extends Controller
                 ->get()
             : collect([$appt]);
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($siblings, $targetStatus) {
+        DB::transaction(function () use ($siblings, $targetStatus) {
             foreach ($siblings as $s) {
                 $s->status = $targetStatus;
                 $s->save();
@@ -330,7 +339,7 @@ class TherapistController extends Controller
                 ->get()
             : collect([$appt]);
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($siblings, $user) {
+        DB::transaction(function () use ($siblings, $user) {
             foreach ($siblings as $s) {
                 $s->therapist_id = $user->id;
                 $s->status = 'Confirmed';

@@ -24,6 +24,8 @@ class Appointment extends Model
         'paymongo_session_id',
         'amount_paid',
         'paid_at',
+        'service_type',
+        'client_address',
         'reminder_24h_sent_at',
         'reminder_2h_sent_at',
     ];

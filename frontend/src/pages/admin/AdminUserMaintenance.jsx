@@ -27,25 +27,25 @@ import { LuxurySelect, LuxuryDropdownMenu, LuxuryCombobox } from '../../componen
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const SHIFTS = [
-  { id: 'morning',   label: 'Morning',   time: '8:00 AM – 12:00 PM', color: '#f59e0b', bg: 'rgba(245,158,11,0.13)', icon: '🌅' },
-  { id: 'afternoon', label: 'Afternoon', time: '1:00 PM – 5:00 PM',  color: '#3b82f6', bg: 'rgba(59,130,246,0.13)',  icon: '☀️'  },
-  { id: 'evening',   label: 'Evening',   time: '6:00 PM – 10:00 PM', color: '#8b5cf6', bg: 'rgba(139,92,246,0.13)', icon: '🌙' },
+  { id: 'morning', label: 'Morning', time: '8:00 AM – 12:00 PM', color: '#f59e0b', bg: 'rgba(245,158,11,0.13)', icon: '🌅' },
+  { id: 'afternoon', label: 'Afternoon', time: '1:00 PM – 5:00 PM', color: '#3b82f6', bg: 'rgba(59,130,246,0.13)', icon: '☀️' },
+  { id: 'evening', label: 'Evening', time: '6:00 PM – 10:00 PM', color: '#8b5cf6', bg: 'rgba(139,92,246,0.13)', icon: '🌙' },
 ];
 
 const ROLE_META = {
-  admin:     { label: 'Administrator',     desc: 'Full system control & user management',  icon: Crown,       grad: 'linear-gradient(135deg,#062c22,#0a5f3c)', color: '#059669', badgeBg: 'rgba(5,150,105,0.12)',   locked: true  },
-  staff:     { label: 'Staff Coordinator', desc: 'Manages scheduling, clients & bookings', icon: UserCog,     grad: 'linear-gradient(135deg,#1e3a8a,#2563eb)', color: '#3b82f6', badgeBg: 'rgba(59,130,246,0.12)',  locked: false },
-  therapist: { label: 'Therapist',         desc: 'Assigned session & client access',        icon: Stethoscope, grad: 'linear-gradient(135deg,#78350f,#d97706)', color: '#d97706', badgeBg: 'rgba(217,119,6,0.12)',   locked: false },
-  client:    { label: 'Client',            desc: 'Self-service booking portal',            icon: User,        grad: 'linear-gradient(135deg,#4338ca,#6366f1)', color: '#6366f1', badgeBg: 'rgba(99,102,241,0.12)', locked: false },
+  admin: { label: 'Administrator', desc: 'Full system control & user management', icon: Crown, grad: 'linear-gradient(135deg,#062c22,#0a5f3c)', color: '#059669', badgeBg: 'rgba(5,150,105,0.12)', locked: true },
+  staff: { label: 'Staff Coordinator', desc: 'Manages scheduling, clients & bookings', icon: UserCog, grad: 'linear-gradient(135deg,#1e3a8a,#2563eb)', color: '#3b82f6', badgeBg: 'rgba(59,130,246,0.12)', locked: false },
+  therapist: { label: 'Therapist', desc: 'Assigned session & client access', icon: Stethoscope, grad: 'linear-gradient(135deg,#78350f,#d97706)', color: '#d97706', badgeBg: 'rgba(217,119,6,0.12)', locked: false },
+  client: { label: 'Client', desc: 'Self-service booking portal', icon: User, grad: 'linear-gradient(135deg,#4338ca,#6366f1)', color: '#6366f1', badgeBg: 'rgba(99,102,241,0.12)', locked: false },
 };
 
 const PERM_META = {
-  bookings:   { label: 'Bookings',   desc: 'View & manage appointments',  icon: Calendar,          color: '#3b82f6' },
-  services:   { label: 'Services',   desc: 'Create & edit services',       icon: Activity,          color: '#f59e0b' },
-  history:    { label: 'History',    desc: 'View archived sessions',       icon: TrendingUp,        color: '#10b981' },
-  settings:   { label: 'Settings',   desc: 'System-wide configuration',    icon: SlidersHorizontal, color: '#8b5cf6' },
-  analytics:  { label: 'Analytics',  desc: 'View KPIs & reports',          icon: BarChart3,         color: '#ef4444' },
-  userMgmt:   { label: 'User Mgmt',  desc: 'Create & manage accounts',     icon: Users,             color: '#0ea5e9' },
+  bookings: { label: 'Bookings', desc: 'View & manage appointments', icon: Calendar, color: '#3b82f6' },
+  services: { label: 'Services', desc: 'Create & edit services', icon: Activity, color: '#f59e0b' },
+  history: { label: 'History', desc: 'View archived sessions', icon: TrendingUp, color: '#10b981' },
+  settings: { label: 'Settings', desc: 'System-wide configuration', icon: SlidersHorizontal, color: '#8b5cf6' },
+  analytics: { label: 'Analytics', desc: 'View KPIs & reports', icon: BarChart3, color: '#ef4444' },
+  userMgmt: { label: 'User Mgmt', desc: 'Create & manage accounts', icon: Users, color: '#0ea5e9' },
 };
 
 export const THERAPIST_DEFAULT_COMMISSION = 40;
@@ -79,18 +79,18 @@ const COMMISSION_TIERS = [
 ];
 
 const INITIAL_PERMS = {
-  admin:     { bookings: true,  services: true,  history: true,  settings: true,  analytics: true,  userMgmt: true  },
-  staff:     { bookings: true,  services: true,  history: true,  settings: false, analytics: true,  userMgmt: false },
-  therapist: { bookings: true,  services: false, history: false, settings: false, analytics: false, userMgmt: false },
+  admin: { bookings: true, services: true, history: true, settings: true, analytics: true, userMgmt: true },
+  staff: { bookings: true, services: true, history: true, settings: false, analytics: true, userMgmt: false },
+  therapist: { bookings: true, services: false, history: false, settings: false, analytics: false, userMgmt: false },
 };
 
 const MOCK_USERS = [
-  { id: 1, name: 'Anna Reyes',     email: 'anna@cozy.spa',    phone: '+63 919 555 6666', role: 'therapist', specialty: 'Swedish & Hot Stone',     status: 'active',   joined: '2025-02-20', commRate: 40 },
-  { id: 2, name: 'Grace Tan',      email: 'grace@cozy.spa',   phone: '+63 921 999 0000', role: 'therapist', specialty: 'Hilot & Shiatsu',          status: 'inactive', joined: '2025-06-01', commRate: 40 },
-  { id: 3, name: 'Leo Garcia',     email: 'leo@cozy.spa',     phone: '+63 920 777 8888', role: 'therapist', specialty: 'Deep Tissue & Sports',     status: 'active',   joined: '2025-05-15', commRate: 45 },
-  { id: 4, name: 'Maria Santos',   email: 'maria@cozy.spa',   phone: '+63 917 111 2222', role: 'staff',     specialty: 'Front Desk Coordinator',  status: 'active',   joined: '2025-03-10', commRate: 0  },
-  { id: 5, name: 'Juan Dela Cruz', email: 'juan@cozy.spa',    phone: '+63 918 333 4444', role: 'staff',     specialty: 'Operations Lead',          status: 'active',   joined: '2025-04-01', commRate: 0  },
-  { id: 6, name: 'Elena Ramos',    email: 'elena@cozy.spa',   phone: '+63 922 444 5555', role: 'staff',     specialty: 'Booking Coordinator',      status: 'active',   joined: '2025-07-12', commRate: 0  },
+  { id: 1, name: 'Anna Reyes', email: 'anna@cozy.spa', phone: '+63 919 555 6666', role: 'therapist', specialty: 'Swedish & Hot Stone', status: 'active', joined: '2025-02-20', commRate: 40 },
+  { id: 2, name: 'Grace Tan', email: 'grace@cozy.spa', phone: '+63 921 999 0000', role: 'therapist', specialty: 'Hilot & Shiatsu', status: 'inactive', joined: '2025-06-01', commRate: 40 },
+  { id: 3, name: 'Leo Garcia', email: 'leo@cozy.spa', phone: '+63 920 777 8888', role: 'therapist', specialty: 'Deep Tissue & Sports', status: 'active', joined: '2025-05-15', commRate: 45 },
+  { id: 4, name: 'Maria Santos', email: 'maria@cozy.spa', phone: '+63 917 111 2222', role: 'staff', specialty: 'Front Desk Coordinator', status: 'active', joined: '2025-03-10', commRate: 0 },
+  { id: 5, name: 'Juan Dela Cruz', email: 'juan@cozy.spa', phone: '+63 918 333 4444', role: 'staff', specialty: 'Operations Lead', status: 'active', joined: '2025-04-01', commRate: 0 },
+  { id: 6, name: 'Elena Ramos', email: 'elena@cozy.spa', phone: '+63 922 444 5555', role: 'staff', specialty: 'Booking Coordinator', status: 'active', joined: '2025-07-12', commRate: 0 },
 ];
 
 const THERAPIST_SPECIALTY_PRESETS = [
@@ -112,20 +112,20 @@ function useC() {
   const d = theme === 'dark';
   return {
     isDark: d,
-    bg:         d ? '#0b0f1a' : '#f0f4f8',
-    card:       d ? '#111827' : '#ffffff',
+    bg: d ? '#0b0f1a' : '#f0f4f8',
+    card: d ? '#111827' : '#ffffff',
     cardBorder: d ? '1px solid rgba(255,255,255,0.05)' : '1px solid rgba(0,0,0,0.05)',
-    shadow:     d ? '0 4px 24px rgba(0,0,0,0.4)' : '0 2px 16px rgba(0,0,0,0.06)',
-    inner:      d ? '#0d1424' : '#f8fafc',
-    inputBg:    d ? 'rgba(255,255,255,0.05)' : '#f8fafc',
-    inputBdr:   d ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
-    txt:        d ? '#f0f6ff' : '#0f172a',
-    txtSec:     d ? '#8fa3c0' : '#475569',
-    txtMuted:   d ? '#4e6280' : '#94a3b8',
-    divider:    d ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',
-    pillBg:     d ? 'rgba(255,255,255,0.06)' : '#eef2f7',
-    tableHead:  d ? '#0e1726' : '#f1f5f9',
-    accent:     d ? '#34d399' : '#059669',
+    shadow: d ? '0 4px 24px rgba(0,0,0,0.4)' : '0 2px 16px rgba(0,0,0,0.06)',
+    inner: d ? '#0d1424' : '#f8fafc',
+    inputBg: d ? 'rgba(255,255,255,0.05)' : '#f8fafc',
+    inputBdr: d ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
+    txt: d ? '#f0f6ff' : '#0f172a',
+    txtSec: d ? '#8fa3c0' : '#475569',
+    txtMuted: d ? '#4e6280' : '#94a3b8',
+    divider: d ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',
+    pillBg: d ? 'rgba(255,255,255,0.06)' : '#eef2f7',
+    tableHead: d ? '#0e1726' : '#f1f5f9',
+    accent: d ? '#34d399' : '#059669',
   };
 }
 
@@ -208,16 +208,16 @@ function formatJoinedDate(value) {
 function getPasswordStrength(pw) {
   if (!pw) return { label: '', color: '#94a3b8', percent: 0 };
   let score = 0;
-  if (pw.length >= 8)  score++;
+  if (pw.length >= 8) score++;
   if (pw.length >= 12) score++;
   if (/[A-Z]/.test(pw)) score++;
   if (/[0-9]/.test(pw)) score++;
   if (/[^a-zA-Z0-9]/.test(pw)) score++;
-  if (score <= 1) return { label: 'Very Weak',  color: '#ef4444', percent: 20 };
-  if (score === 2) return { label: 'Weak',       color: '#f97316', percent: 40 };
-  if (score === 3) return { label: 'Fair',       color: '#eab308', percent: 60 };
-  if (score === 4) return { label: 'Strong',     color: '#22c55e', percent: 80 };
-  return              { label: 'Very Strong', color: '#10b981', percent: 100 };
+  if (score <= 1) return { label: 'Very Weak', color: '#ef4444', percent: 20 };
+  if (score === 2) return { label: 'Weak', color: '#f97316', percent: 40 };
+  if (score === 3) return { label: 'Fair', color: '#eab308', percent: 60 };
+  if (score === 4) return { label: 'Strong', color: '#22c55e', percent: 80 };
+  return { label: 'Very Strong', color: '#10b981', percent: 100 };
 }
 
 /* ─────────────────────────────────────────────────────────────── */
@@ -296,7 +296,7 @@ function ModalShell({ children, onClose, maxWidth = 'max-w-lg', labelledBy, desc
 /* ─────────────────────────────────────────────────────────────── */
 /*  MODAL: USER DETAIL                                              */
 /* ─────────────────────────────────────────────────────────────── */
-function UserDetailModal({ user, onClose, onEdit, onManageSchedule, C }) {
+function UserDetailModal({ user, onClose, onEdit, onManageSchedule, onManagePermissions, C }) {
   if (!user) return null;
   const meta = ROLE_META[user.role] || ROLE_META.staff;
   const Icon = meta.icon;
@@ -325,10 +325,10 @@ function UserDetailModal({ user, onClose, onEdit, onManageSchedule, C }) {
         <div className="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {[
-              { label: 'Phone',         value: user.phone || '—',                      icon: Phone },
-              { label: 'Specialization',value: user.specialty || '—',                  icon: Briefcase },
+              { label: 'Phone', value: user.phone || '—', icon: Phone },
+              { label: 'Specialization', value: user.specialty || '—', icon: Briefcase },
               { label: 'Commission Tier', value: user.role === 'therapist' ? `${user.commRate || 40}% commission rate` : 'Salary-based (monthly payroll)', icon: TrendingUp },
-              { label: 'Date Joined',   value: formatJoinedDate(user.joined),          icon: Calendar },
+              { label: 'Date Joined', value: formatJoinedDate(user.joined), icon: Calendar },
             ].map(({ label, value, icon: Ic }) => (
               <div key={label} className="p-3.5 rounded-2xl space-y-1" style={{ background: C.inner }}>
                 <dt className="flex items-center gap-1.5">
@@ -339,15 +339,54 @@ function UserDetailModal({ user, onClose, onEdit, onManageSchedule, C }) {
               </div>
             ))}
           </dl>
-          <div className="p-3.5 rounded-2xl" style={{ background: C.inner }}>
-            <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-1">Access & Permissions</p>
-            <p className="text-xs leading-relaxed" style={{ color: C.txtSec }}>{meta.desc}</p>
+
+          <div className="p-3.5 rounded-2xl space-y-2" style={{ background: C.inner }}>
+            <div className="flex items-center justify-between">
+              <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider">Access & Permissions</p>
+              {user.role === 'admin' ? (
+                <span className="text-[9px] font-black px-2 py-0.5 rounded-full" style={{ background: 'rgba(5,150,105,0.15)', color: '#059669' }}>
+                  Full Administrator
+                </span>
+              ) : user.has_custom_permissions ? (
+                <span className="text-[9px] font-black px-2 py-0.5 rounded-full" style={{ background: 'rgba(217,119,6,0.15)', color: '#d97706' }}>
+                  Custom Overrides
+                </span>
+              ) : (
+                <span className="text-[9px] font-black px-2 py-0.5 rounded-full" style={{ background: 'rgba(59,130,246,0.15)', color: '#3b82f6' }}>
+                  Role Default
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {(user.effective_permissions || []).length > 0 ? (
+                (user.effective_permissions || []).map(pKey => {
+                  const pm = PERM_META[pKey];
+                  return (
+                    <span key={pKey} className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg"
+                      style={{ background: pm ? `${pm.color}15` : 'rgba(255,255,255,0.06)', color: pm?.color || C.txtSec }}>
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: pm?.color || C.accent }} />
+                      {pm?.label || pKey}
+                    </span>
+                  );
+                })
+              ) : (
+                <span className="text-xs italic text-slate-400">No active permissions</span>
+              )}
+            </div>
           </div>
         </div>
 
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 flex flex-col-reverse sm:flex-row gap-2 flex-shrink-0" style={{ borderTop: `1px solid ${C.divider}`, paddingBottom: 'calc(0.875rem + env(safe-area-inset-bottom))' }}>
           <button onClick={onClose} className="min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-bold transition-all hover:opacity-80 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
             style={{ background: C.inner, color: C.txtSec }}>Close</button>
+          {onManagePermissions && user.role !== 'admin' && (
+            <button onClick={() => { onClose(); onManagePermissions(user); }}
+              className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer hover:opacity-90 active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+              style={{ background: C.inner, borderColor: C.inputBdr, color: C.txt }}>
+              <Shield className="w-4 h-4 text-emerald-500" aria-hidden="true" />
+              <span>Permissions</span>
+            </button>
+          )}
           {onManageSchedule && (user.role === 'therapist' || user.role === 'staff') && (
             <button onClick={() => { onClose(); onManageSchedule(user.id); }}
               className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer hover:opacity-90 active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
@@ -403,6 +442,377 @@ function DeleteUserConfirmModal({ user, onClose, onConfirm, C }) {
           >
             Yes, Delete Account
           </button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────── */
+/*  MODAL: USER AUTHORIZATION / PERMISSIONS                         */
+/* ─────────────────────────────────────────────────────────────── */
+function UserPermissionsModal({ user, rolePermissions = {}, onClose, onSaved }) {
+  const C = useC();
+  const { toast } = useToast();
+
+  const userRole = user?.role;
+  const roleMeta = ROLE_META[userRole] || ROLE_META.staff;
+  const isTargetAdmin = userRole === 'admin';
+  const roleDefaults = React.useMemo(() => {
+    return (userRole && rolePermissions[userRole]) || (userRole && INITIAL_PERMS[userRole]) || [];
+  }, [rolePermissions, userRole]);
+
+  const [mode, setMode] = useState(() => (user?.has_custom_permissions ? 'custom' : 'inherit'));
+  const [selectedPerms, setSelectedPerms] = useState(() => {
+    if (user?.has_custom_permissions && Array.isArray(user.custom_permissions)) {
+      return [...user.custom_permissions];
+    }
+    if (Array.isArray(user?.effective_permissions) && user.effective_permissions.length > 0) {
+      return [...user.effective_permissions];
+    }
+    return Array.isArray(roleDefaults) ? [...roleDefaults] : Object.keys(roleDefaults).filter(k => roleDefaults[k]);
+  });
+  const [saving, setSaving] = useState(false);
+
+  if (!user) return null;
+
+  const togglePerm = (pk) => {
+    if (isTargetAdmin) return;
+    setSelectedPerms(prev =>
+      prev.includes(pk) ? prev.filter(k => k !== pk) : [...prev, pk]
+    );
+  };
+
+  const handleSelectAll = () => {
+    if (isTargetAdmin) return;
+    setSelectedPerms(Object.keys(PERM_META));
+  };
+
+  const handleClearAll = () => {
+    if (isTargetAdmin) return;
+    setSelectedPerms([]);
+  };
+
+  const handleCopyDefaults = () => {
+    if (isTargetAdmin) return;
+    const defaults = Array.isArray(roleDefaults)
+      ? roleDefaults
+      : Object.keys(roleDefaults).filter(k => roleDefaults[k]);
+    setSelectedPerms([...defaults]);
+    toast.info(`Loaded default ${roleMeta.label} permissions`);
+  };
+
+  const handleSave = async () => {
+    if (isTargetAdmin) {
+      toast.info('Administrator accounts have full immutable system privileges.');
+      onClose();
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (mode === 'inherit') {
+        const res = await axios.post(`/admin/users/${user.id}/permissions`, { reset: true });
+        toast.success(`Authorizations for ${user.name} reset to ${roleMeta.label} default.`);
+        const defaultsList = Array.isArray(roleDefaults)
+          ? roleDefaults
+          : Object.keys(roleDefaults).filter(k => roleDefaults[k]);
+        onSaved?.(res.data?.user || {
+          ...user,
+          has_custom_permissions: false,
+          custom_permissions: null,
+          effective_permissions: defaultsList,
+        });
+      } else {
+        const res = await axios.post(`/admin/users/${user.id}/permissions`, {
+          permissions: selectedPerms,
+          is_custom: true,
+        });
+        toast.success(`Custom authorizations saved for ${user.name}!`);
+        onSaved?.(res.data?.user || {
+          ...user,
+          has_custom_permissions: true,
+          custom_permissions: selectedPerms,
+          effective_permissions: selectedPerms,
+        });
+      }
+      onClose();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update user authorization.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const activePermsCount = mode === 'inherit'
+    ? (Array.isArray(roleDefaults) ? roleDefaults.length : Object.values(roleDefaults).filter(Boolean).length)
+    : selectedPerms.length;
+
+  return (
+    <ModalShell onClose={onClose} maxWidth="max-w-xl" labelledBy="user-perms-title" describedBy="user-perms-desc">
+      <div style={{ background: C.card }} className="flex flex-col max-h-[92dvh] sm:max-h-[88dvh]">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 flex-shrink-0"
+          style={{ borderBottom: `1px solid ${C.divider}` }}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div aria-hidden className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm"
+              style={{ background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)', color: '#fff' }}>
+              <Shield className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 id="user-perms-title" className="font-black text-sm sm:text-base leading-tight" style={{ color: C.txt }}>
+                User Authorization & Access Control
+              </h2>
+              <p id="user-perms-desc" className="text-[11px] sm:text-xs mt-0.5 truncate" style={{ color: C.txtMuted }}>
+                Managing permissions for <strong className="font-bold" style={{ color: C.txt }}>{user.name}</strong> ({roleMeta.label})
+              </p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close dialog"
+            className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-slate-400 hover:text-slate-200 transition-all cursor-pointer flex-shrink-0 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+            style={{ background: C.inner }}>
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
+          {/* User Overview Strip */}
+          <div className="p-3.5 sm:p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={{ background: C.inner }}>
+            <div className="flex items-center gap-3 min-w-0">
+              <Avatar name={user.name} gradient={roleMeta.grad} size={42} />
+              <div className="min-w-0">
+                <p className="text-sm font-black truncate" style={{ color: C.txt }}>{user.name}</p>
+                <p className="text-xs truncate" style={{ color: C.txtMuted }}>{user.email}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+              <RolePill role={user.role} />
+              <StatusDot status={user.status} />
+            </div>
+          </div>
+
+          {/* Mode Selector */}
+          {!isTargetAdmin ? (
+            <div className="space-y-2">
+              <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">Authorization Mode</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMode('inherit')}
+                  className="p-3.5 rounded-2xl border text-left transition-all cursor-pointer relative"
+                  style={{
+                    background: mode === 'inherit' ? (C.isDark ? 'rgba(59,130,246,0.12)' : 'rgba(59,130,246,0.06)') : C.inner,
+                    borderColor: mode === 'inherit' ? '#3b82f6' : C.inputBdr,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black flex items-center gap-1.5" style={{ color: mode === 'inherit' ? '#3b82f6' : C.txt }}>
+                      <RotateCcw className="w-3.5 h-3.5" /> Inherit from Role
+                    </span>
+                    {mode === 'inherit' && (
+                      <span className="w-2 h-2 rounded-full bg-blue-500" />
+                    )}
+                  </div>
+                  <p className="text-[10px] mt-1 text-slate-400 leading-relaxed">
+                    Uses default permissions assigned to <strong>{roleMeta.label}</strong>. Automatically syncs when role changes.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMode('custom')}
+                  className="p-3.5 rounded-2xl border text-left transition-all cursor-pointer relative"
+                  style={{
+                    background: mode === 'custom' ? (C.isDark ? 'rgba(217,119,6,0.15)' : 'rgba(217,119,6,0.08)') : C.inner,
+                    borderColor: mode === 'custom' ? '#d97706' : C.inputBdr,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black flex items-center gap-1.5" style={{ color: mode === 'custom' ? '#d97706' : C.txt }}>
+                      <Crown className="w-3.5 h-3.5" /> Custom User Permissions
+                    </span>
+                    {mode === 'custom' && (
+                      <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    )}
+                  </div>
+                  <p className="text-[10px] mt-1 text-slate-400 leading-relaxed">
+                    Tailor specific capabilities for this user. Overrides role default permissions.
+                  </p>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3.5 rounded-2xl flex items-center gap-3" style={{ background: 'rgba(5,150,105,0.12)', border: '1px solid rgba(5,150,105,0.25)' }}>
+              <Crown className="w-5 h-5 text-emerald-500 shrink-0" />
+              <p className="text-xs text-emerald-400 font-medium leading-relaxed">
+                Administrator accounts possess unrestricted root privileges across all system domains and cannot be limited.
+              </p>
+            </div>
+          )}
+
+          {/* Quick Toolbar for Custom Mode */}
+          {mode === 'custom' && !isTargetAdmin && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-xs font-bold" style={{ color: C.txt }}>
+                Active Capabilities: <span className="text-emerald-500 font-black">{activePermsCount} / {Object.keys(PERM_META).length}</span>
+              </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleSelectAll}
+                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all hover:opacity-80"
+                  style={{ background: C.inner, borderColor: C.inputBdr, color: C.txt }}
+                >
+                  Grant All
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all hover:opacity-80"
+                  style={{ background: C.inner, borderColor: C.inputBdr, color: C.txtSec }}
+                >
+                  Clear All
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyDefaults}
+                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all hover:opacity-80 text-blue-400"
+                  style={{ background: C.inner, borderColor: C.inputBdr }}
+                >
+                  Copy Role Defaults
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Permissions Grid */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                {mode === 'inherit' ? `Default Permissions for ${roleMeta.label}` : 'Configured Capabilities'}
+              </label>
+              <span className="text-[10px] font-bold text-slate-400">
+                {activePermsCount} Enabled
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {Object.entries(PERM_META).map(([pk, pm]) => {
+                const isRoleDefault = Array.isArray(roleDefaults)
+                  ? roleDefaults.includes(pk)
+                  : !!roleDefaults[pk];
+                const active = mode === 'inherit' ? isRoleDefault : selectedPerms.includes(pk);
+                const disabled = mode === 'inherit' || isTargetAdmin;
+                const Icon = pm.icon;
+
+                return (
+                  <div
+                    key={pk}
+                    onClick={() => !disabled && togglePerm(pk)}
+                    className={`p-3.5 rounded-2xl border transition-all flex items-start justify-between gap-3 select-none ${!disabled ? 'cursor-pointer hover:border-emerald-500/50' : 'cursor-default opacity-85'}`}
+                    style={{
+                      background: active ? (C.isDark ? `${pm.color}10` : `${pm.color}08`) : C.inner,
+                      borderColor: active ? (C.isDark ? `${pm.color}40` : `${pm.color}35`) : C.inputBdr,
+                    }}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all mt-0.5"
+                        style={{ background: active ? `${pm.color}25` : C.pillBg }}
+                      >
+                        <Icon className="w-4 h-4" style={{ color: active ? pm.color : C.txtMuted }} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-xs font-black truncate leading-tight" style={{ color: C.txt }}>
+                            {pm.label}
+                          </p>
+                          {mode === 'custom' && (
+                            isRoleDefault ? (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-slate-500/10 text-slate-400">
+                                Base
+                              </span>
+                            ) : active ? (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-500">
+                                Extra
+                              </span>
+                            ) : null
+                          )}
+                        </div>
+                        <p className="text-[10px] mt-0.5 leading-snug" style={{ color: C.txtMuted }}>
+                          {pm.desc}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 pt-0.5" onClick={e => e.stopPropagation()}>
+                      <Toggle
+                        on={active}
+                        onChange={() => togglePerm(pk)}
+                        disabled={disabled}
+                        id={`user-perm-${pk}`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 py-3 sm:py-4 flex-shrink-0"
+          style={{ borderTop: `1px solid ${C.divider}`, background: C.card, paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}>
+          <div>
+            {user.has_custom_permissions && mode === 'custom' && (
+              <button
+                type="button"
+                onClick={() => setMode('inherit')}
+                disabled={saving}
+                className="text-xs font-bold text-amber-500 hover:underline flex items-center gap-1"
+              >
+                <Undo2 className="w-3.5 h-3.5" /> Revert to role default
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-80 cursor-pointer disabled:opacity-50"
+              style={{ background: C.inner, color: C.txtSec }}
+            >
+              Cancel
+            </button>
+
+            {!isTargetAdmin && (
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="min-h-[44px] flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl text-sm font-black text-white shadow-lg transition-all hover:opacity-95 active:scale-95 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
+                style={{
+                  background: 'linear-gradient(135deg, #059669 0%, #0a5f3c 100%)',
+                  boxShadow: '0 4px 16px rgba(5,150,105,0.3)',
+                }}
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Saving Authorizations…</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-4 h-4" />
+                    <span>{mode === 'inherit' ? 'Save & Use Role Defaults' : 'Save Custom Authorizations'}</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </ModalShell>
@@ -869,11 +1279,10 @@ function AddEditUserModal({ user, onClose, onSave }) {
                       onClick={() => set('specialty', isSelected ? '' : preset)}
                       aria-pressed={isSelected}
                       aria-label={`${isSelected ? 'Remove' : 'Select'} preset ${preset}`}
-                      className={`min-h-[32px] text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-all cursor-pointer select-none active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none ${
-                        isSelected
+                      className={`min-h-[32px] text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-all cursor-pointer select-none active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none ${isSelected
                           ? 'border-emerald-500 bg-emerald-500/20 text-emerald-400 shadow-sm'
                           : 'hover:border-slate-500/40 text-slate-400 hover:text-slate-200'
-                      }`}
+                        }`}
                       style={{
                         background: isSelected
                           ? (C.isDark ? 'rgba(5,150,105,0.2)' : 'rgba(5,150,105,0.12)')
@@ -1041,15 +1450,16 @@ function AddEditUserModal({ user, onClose, onSave }) {
 function TabProfiles({ users, onUsersChange, onSelectTab }) {
   const C = useC();
   const { toast } = useToast();
-  const [search, setSearch]             = useState('');
-  const [roleFilter, setRoleFilter]     = useState('all');
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [sortBy, setSortBy]             = useState('name-asc');
-  const [viewMode, setViewMode]         = useState(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 'cards' : 'table'));
-  const [viewingUser, setViewingUser]   = useState(null);
-  const [editingUser, setEditingUser]   = useState(null);
+  const [sortBy, setSortBy] = useState('name-asc');
+  const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 'cards' : 'table'));
+  const [viewingUser, setViewingUser] = useState(null);
+  const [editingUser, setEditingUser] = useState(null);
   const [userToDelete, setUserToDelete] = useState(null);
-  const [addingUser, setAddingUser]     = useState(false);
+  const [addingUser, setAddingUser] = useState(false);
+  const [managingPermsUser, setManagingPermsUser] = useState(null);
 
   // Sorting and filtering (null-safe, trimmed, debounced via memo)
   const filtered = useMemo(() => {
@@ -1180,31 +1590,31 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
   };
 
   const KPI_CARDS = [
-    { label: 'Total Users', value: users.length,                                badge: 'Registered', badgeClass: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/15', iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400', Icon: Users },
-    { label: 'Active',      value: users.filter(u => u.status === 'active').length, badge: 'On Duty', badgeClass: 'text-teal-700 dark:text-teal-300 bg-teal-500/15', iconBg: 'bg-teal-500/10 text-teal-600 dark:text-teal-400', Icon: UserCheck },
-    { label: 'Therapists',  value: users.filter(u => u.role === 'therapist').length, badge: 'Providers', badgeClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/15', iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400', Icon: Stethoscope },
-    { label: 'Staff',       value: users.filter(u => u.role === 'staff').length,     badge: 'Front Desk', badgeClass: 'text-purple-700 dark:text-purple-300 bg-purple-500/15', iconBg: 'bg-purple-500/10 text-purple-600 dark:text-purple-400', Icon: UserCog },
+    { label: 'Total Users', value: users.length, badge: 'Registered', badgeClass: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/15', iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400', Icon: Users },
+    { label: 'Active', value: users.filter(u => u.status === 'active').length, badge: 'On Duty', badgeClass: 'text-teal-700 dark:text-teal-300 bg-teal-500/15', iconBg: 'bg-teal-500/10 text-teal-600 dark:text-teal-400', Icon: UserCheck },
+    { label: 'Therapists', value: users.filter(u => u.role === 'therapist').length, badge: 'Providers', badgeClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/15', iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400', Icon: Stethoscope },
+    { label: 'Staff', value: users.filter(u => u.role === 'staff').length, badge: 'Front Desk', badgeClass: 'text-purple-700 dark:text-purple-300 bg-purple-500/15', iconBg: 'bg-purple-500/10 text-purple-600 dark:text-purple-400', Icon: UserCog },
   ];
 
   // Dropdown options
   const roleFilterOptions = [
-    { value: 'all',       label: `All Roles (${users.length})`, icon: Users },
+    { value: 'all', label: `All Roles (${users.length})`, icon: Users },
     { value: 'therapist', label: `Therapists (${users.filter(u => u.role === 'therapist').length})`, icon: Stethoscope, tag: 'Provider', tagColor: '#d97706', tagBg: 'rgba(217,119,6,0.12)' },
-    { value: 'staff',     label: `Staff (${users.filter(u => u.role === 'staff').length})`, icon: UserCog, tag: 'Reception', tagColor: '#3b82f6', tagBg: 'rgba(59,130,246,0.12)' },
+    { value: 'staff', label: `Staff (${users.filter(u => u.role === 'staff').length})`, icon: UserCog, tag: 'Reception', tagColor: '#3b82f6', tagBg: 'rgba(59,130,246,0.12)' },
   ];
 
   const statusFilterOptions = [
-    { value: 'all',      label: 'All Statuses' },
-    { value: 'active',   label: 'Active Members', badgeColor: '#10b981' },
+    { value: 'all', label: 'All Statuses' },
+    { value: 'active', label: 'Active Members', badgeColor: '#10b981' },
     { value: 'inactive', label: 'Inactive Members', badgeColor: '#94a3b8' },
   ];
 
   const sortOptions = [
-    { value: 'name-asc',    label: 'Name (A to Z)', icon: ArrowUpDown },
-    { value: 'name-desc',   label: 'Name (Z to A)', icon: ArrowUpDown },
+    { value: 'name-asc', label: 'Name (A to Z)', icon: ArrowUpDown },
+    { value: 'name-desc', label: 'Name (Z to A)', icon: ArrowUpDown },
     { value: 'joined-desc', label: 'Newest First', icon: Calendar },
-    { value: 'joined-asc',  label: 'Oldest First', icon: Calendar },
-    { value: 'role',        label: 'By Role / Position', icon: Shield },
+    { value: 'joined-asc', label: 'Oldest First', icon: Calendar },
+    { value: 'role', label: 'By Role / Position', icon: Shield },
   ];
 
   // User Actions Dropdown Menu Items Generator
@@ -1230,6 +1640,15 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
       badge: u.status === 'active' ? 'Active' : 'Inactive',
       badgeColor: u.status === 'active' ? '#10b981' : '#64748b',
       badgeBg: u.status === 'active' ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)',
+    },
+    {
+      id: 'permissions',
+      label: 'Manage Authorization & Access',
+      icon: Shield,
+      onClick: () => setManagingPermsUser(u),
+      badge: u.role === 'admin' ? 'Root' : u.has_custom_permissions ? 'Custom' : 'Role Default',
+      badgeColor: u.role === 'admin' ? '#059669' : u.has_custom_permissions ? '#d97706' : '#3b82f6',
+      badgeBg: u.role === 'admin' ? 'rgba(5,150,105,0.12)' : u.has_custom_permissions ? 'rgba(217,119,6,0.12)' : 'rgba(59,130,246,0.12)',
     },
     {
       id: 'schedule',
@@ -1261,7 +1680,18 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
           onClose={() => setViewingUser(null)}
           onEdit={u => { setViewingUser(null); setEditingUser(u); }}
           onManageSchedule={id => onSelectTab && onSelectTab('schedules', id)}
+          onManagePermissions={u => { setViewingUser(null); setManagingPermsUser(u); }}
           C={C}
+        />
+      )}
+
+      {managingPermsUser && (
+        <UserPermissionsModal
+          user={managingPermsUser}
+          onClose={() => setManagingPermsUser(null)}
+          onSaved={updatedUser => {
+            onUsersChange(prev => prev.map(u => u.id === updatedUser.id ? { ...u, ...updatedUser } : u));
+          }}
         />
       )}
 
@@ -1473,7 +1903,7 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
               <caption className="sr-only">Team members: name, specialization, role, status, compensation, join date and actions</caption>
               <thead>
                 <tr style={{ background: C.tableHead }}>
-                  {['User', 'Specialization', 'Role', 'Status', 'Compensation', 'Joined', 'Actions'].map(h => (
+                  {['User', 'Specialization', 'Role', 'Status', 'Compensation', 'Authorization', 'Joined', 'Actions'].map(h => (
                     <th key={h} scope="col" className="px-4 py-3.5 text-left text-[9px] font-black uppercase tracking-widest whitespace-nowrap" style={{ color: C.txtMuted }}>{h}</th>
                   ))}
                 </tr>
@@ -1514,6 +1944,24 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
                         ) : (
                           <span className="inline-flex items-center whitespace-nowrap text-[10px] font-bold px-2.5 py-1 rounded-full" style={{ background: C.pillBg, color: C.txtMuted }}>Salary</span>
                         )}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => setManagingPermsUser(u)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all hover:scale-105 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+                          style={{
+                            background: u.role === 'admin' ? 'rgba(5,150,105,0.12)' : u.has_custom_permissions ? 'rgba(217,119,6,0.12)' : 'rgba(59,130,246,0.1)',
+                            borderColor: u.role === 'admin' ? 'rgba(5,150,105,0.3)' : u.has_custom_permissions ? 'rgba(217,119,6,0.3)' : 'rgba(59,130,246,0.25)',
+                            color: u.role === 'admin' ? '#059669' : u.has_custom_permissions ? '#d97706' : '#3b82f6',
+                          }}
+                          title={`Click to configure individual permissions for ${u.name}`}
+                        >
+                          <Shield className="w-3 h-3" />
+                          <span>
+                            {u.role === 'admin' ? 'Root (6/6)' : u.has_custom_permissions ? `Custom (${(u.effective_permissions || []).length})` : `Role Default (${(u.effective_permissions || []).length})`}
+                          </span>
+                        </button>
                       </td>
                       <td className="px-4 py-3 text-[11px] whitespace-nowrap tabular-nums" style={{ color: C.txtMuted }} title={u.joined || ''}>{formatJoinedDate(u.joined)}</td>
                       <td className="px-4 py-3 whitespace-nowrap" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
@@ -1649,7 +2097,26 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
                         <RolePill role={u.role} />
                       </div>
                     </div>
-                    <p className="text-[10px] tabular-nums" style={{ color: C.txtMuted }}>Joined {formatJoinedDate(u.joined)}</p>
+
+                    <div className="flex items-center justify-between gap-2 pt-2" style={{ borderTop: `1px solid ${C.divider}` }}>
+                      <button
+                        type="button"
+                        onClick={e => { e.stopPropagation(); setManagingPermsUser(u); }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all hover:scale-105 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+                        style={{
+                          background: u.role === 'admin' ? 'rgba(5,150,105,0.12)' : u.has_custom_permissions ? 'rgba(217,119,6,0.12)' : 'rgba(59,130,246,0.1)',
+                          borderColor: u.role === 'admin' ? 'rgba(5,150,105,0.3)' : u.has_custom_permissions ? 'rgba(217,119,6,0.3)' : 'rgba(59,130,246,0.25)',
+                          color: u.role === 'admin' ? '#059669' : u.has_custom_permissions ? '#d97706' : '#3b82f6',
+                        }}
+                        title={`Configure authorization for ${u.name}`}
+                      >
+                        <Shield className="w-3 h-3" />
+                        <span>
+                          {u.role === 'admin' ? 'Root (6/6)' : u.has_custom_permissions ? `Custom (${(u.effective_permissions || []).length})` : `Role Default (${(u.effective_permissions || []).length})`}
+                        </span>
+                      </button>
+                      <p className="text-[10px] tabular-nums" style={{ color: C.txtMuted }}>Joined {formatJoinedDate(u.joined)}</p>
+                    </div>
                   </article>
                 );
               })}
@@ -1710,22 +2177,22 @@ function TabSchedules({ users, focusedMemberId }) {
       return saved && typeof saved === 'object' ? saved : null;
     } catch { return null; }
   });
-  const [dirtyIds, setDirtyIds]     = useState(() => new Set());
-  const [history, setHistory]       = useState([]);
+  const [dirtyIds, setDirtyIds] = useState(() => new Set());
+  const [history, setHistory] = useState([]);
   const [roleFilter, setRoleFilter] = useState('all');
   const [rosterQuery, setRosterQuery] = useState('');
-  const [saving, setSaving]         = useState(false);
-  const [saved, setSaved]           = useState(false);
-  const [saveError, setSaveError]   = useState('');
-  const [touched, setTouched]       = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [touched, setTouched] = useState(false);
   const [showPresets, setShowPresets] = useState(false);
   const [pendingSelect, setPendingSelect] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const presetsRef                  = useRef(null);
-  const presetsBtnRef               = useRef(null);
-  const errorBoxRef                 = useRef(null);
-  const modalCancelRef              = useRef(null);
-  const searchRef                   = useRef(null);
+  const presetsRef = useRef(null);
+  const presetsBtnRef = useRef(null);
+  const errorBoxRef = useRef(null);
+  const modalCancelRef = useRef(null);
+  const searchRef = useRef(null);
 
   useEffect(() => { if (focusedMemberId) setSelected(focusedMemberId); }, [focusedMemberId]);
 
@@ -1775,12 +2242,12 @@ function TabSchedules({ users, focusedMemberId }) {
     });
   }, [teamUsers, roleFilter, rosterQuery]);
 
-  const person      = filteredTeam.find(u => u.id === selected) || teamUsers.find(u => u.id === selected) || null;
-  const sched       = selected ? (schedules[selected] || {}) : {};
+  const person = filteredTeam.find(u => u.id === selected) || teamUsers.find(u => u.id === selected) || null;
+  const sched = selected ? (schedules[selected] || {}) : {};
   const totalShifts = Object.values(sched).reduce((a, b) => a + (Array.isArray(b) ? b.length : 0), 0);
-  const totalHours  = totalShifts * HOURS_PER_SHIFT;
-  const isDirty     = selected != null && dirtyIds.has(selected);
-  const canUndo     = history.length > 0 && history[history.length - 1]?.memberId === selected;
+  const totalHours = totalShifts * HOURS_PER_SHIFT;
+  const isDirty = selected != null && dirtyIds.has(selected);
+  const canUndo = history.length > 0 && history[history.length - 1]?.memberId === selected;
 
   /* ── Validation engine: errors block saving, warnings advise ── */
   const validation = useMemo(() => {
@@ -1860,12 +2327,12 @@ function TabSchedules({ users, focusedMemberId }) {
     if (type === 'clear') { setShowPresets(false); setConfirmClear(true); return; }
     mutateWeek(selected, () => {
       const t = {};
-      if (type === 'full-weekday')        DAYS.forEach((d, i) => { t[d] = i < 5 ? ['morning', 'afternoon'] : []; });
-      else if (type === 'morning-only')   DAYS.forEach((d, i) => { t[d] = i < 5 ? ['morning'] : []; });
+      if (type === 'full-weekday') DAYS.forEach((d, i) => { t[d] = i < 5 ? ['morning', 'afternoon'] : []; });
+      else if (type === 'morning-only') DAYS.forEach((d, i) => { t[d] = i < 5 ? ['morning'] : []; });
       else if (type === 'afternoon-only') DAYS.forEach((d, i) => { t[d] = i < 5 ? ['afternoon'] : []; });
-      else if (type === 'evening-only')   DAYS.forEach((d, i) => { t[d] = i < 5 ? ['evening'] : []; });
-      else if (type === 'weekend-only')   DAYS.forEach((d, i) => { t[d] = i >= 5 ? ['morning', 'afternoon'] : []; });
-      else if (type === 'dup-mon')        { const m = sanitizeWeek(schedules[selected])['Mon'] || []; DAYS.forEach((d, i) => { t[d] = i < 5 ? [...m] : (sanitizeWeek(schedules[selected])[d] || []); }); }
+      else if (type === 'evening-only') DAYS.forEach((d, i) => { t[d] = i < 5 ? ['evening'] : []; });
+      else if (type === 'weekend-only') DAYS.forEach((d, i) => { t[d] = i >= 5 ? ['morning', 'afternoon'] : []; });
+      else if (type === 'dup-mon') { const m = sanitizeWeek(schedules[selected])['Mon'] || []; DAYS.forEach((d, i) => { t[d] = i < 5 ? [...m] : (sanitizeWeek(schedules[selected])[d] || []); }); }
       return t;
     }, { toast: 'Schedule template applied!' });
     setShowPresets(false);
@@ -1978,18 +2445,18 @@ function TabSchedules({ users, focusedMemberId }) {
   };
 
   const roleFilterOptions = [
-    { value: 'all',       label: `All Roles (${teamUsers.length})`,                                       icon: Users },
+    { value: 'all', label: `All Roles (${teamUsers.length})`, icon: Users },
     { value: 'therapist', label: `Therapists (${teamUsers.filter(u => u.role === 'therapist').length})`, icon: Stethoscope },
-    { value: 'staff',     label: `Staff (${teamUsers.filter(u => u.role === 'staff').length})`,          icon: UserCog },
+    { value: 'staff', label: `Staff (${teamUsers.filter(u => u.role === 'staff').length})`, icon: UserCog },
   ];
 
   const PRESET_OPTIONS = [
-    { key: 'full-weekday',    label: 'Mon-Fri Full Day',        desc: 'Morning + Afternoon (8 AM - 5 PM)' },
-    { key: 'morning-only',   label: 'Mon-Fri Mornings',        desc: 'Morning shifts only (8 AM - 12 PM)' },
-    { key: 'afternoon-only', label: 'Mon-Fri Afternoons',      desc: 'Afternoon shifts only (1 PM - 5 PM)' },
-    { key: 'evening-only',   label: 'Mon-Fri Evenings',        desc: 'Evening shifts only (6 PM - 10 PM)' },
-    { key: 'weekend-only',   label: 'Weekends Only',           desc: 'Sat & Sun (Morning + Afternoon)' },
-    { key: 'dup-mon',        label: 'Copy Monday to Weekdays', desc: 'Duplicate Mon roster across Tue-Fri' },
+    { key: 'full-weekday', label: 'Mon-Fri Full Day', desc: 'Morning + Afternoon (8 AM - 5 PM)' },
+    { key: 'morning-only', label: 'Mon-Fri Mornings', desc: 'Morning shifts only (8 AM - 12 PM)' },
+    { key: 'afternoon-only', label: 'Mon-Fri Afternoons', desc: 'Afternoon shifts only (1 PM - 5 PM)' },
+    { key: 'evening-only', label: 'Mon-Fri Evenings', desc: 'Evening shifts only (6 PM - 10 PM)' },
+    { key: 'weekend-only', label: 'Weekends Only', desc: 'Sat & Sun (Morning + Afternoon)' },
+    { key: 'dup-mon', label: 'Copy Monday to Weekdays', desc: 'Duplicate Mon roster across Tue-Fri' },
   ];
 
   return (
@@ -2269,10 +2736,10 @@ function TabSchedules({ users, focusedMemberId }) {
             )}
             {filteredTeam.map(u => {
               const isSel = selected === u.id;
-              const meta  = ROLE_META[u.role] || ROLE_META.staff;
-              const wk    = sanitizeWeek(schedules[u.id]);
-              const hrs   = Object.values(wk).reduce((a, b) => a + b.length, 0) * HOURS_PER_SHIFT;
-              const off   = DAYS.filter(d => (wk[d] || []).length === 0).length;
+              const meta = ROLE_META[u.role] || ROLE_META.staff;
+              const wk = sanitizeWeek(schedules[u.id]);
+              const hrs = Object.values(wk).reduce((a, b) => a + b.length, 0) * HOURS_PER_SHIFT;
+              const off = DAYS.filter(d => (wk[d] || []).length === 0).length;
               const dirty = dirtyIds.has(u.id);
               return (
                 <button
@@ -2382,11 +2849,11 @@ function TabSchedules({ users, focusedMemberId }) {
               <div className="flex-1 overflow-y-auto custom-scrollbar p-3 sm:p-4 space-y-2">
                 {DAYS.map((day, di) => {
                   const dayShifts = sched[day] || [];
-                  const isWE      = di >= 5;
-                  const dayHours  = dayShifts.length * HOURS_PER_SHIFT;
-                  const dateNum   = weekDates[di]?.getDate();
-                  const labelIdM  = `sched-day-m-${day}`;
-                  const labelIdD  = `sched-day-d-${day}`;
+                  const isWE = di >= 5;
+                  const dayHours = dayShifts.length * HOURS_PER_SHIFT;
+                  const dateNum = weekDates[di]?.getDate();
+                  const labelIdM = `sched-day-m-${day}`;
+                  const labelIdD = `sched-day-d-${day}`;
                   return (
                     <div
                       key={day}
@@ -2737,18 +3204,67 @@ function TabSchedules({ users, focusedMemberId }) {
 }
 
 /* ─────────────────────────────────────────────────────────────── */
-/*  TAB 4: RBAC PERMISSIONS                                         */
+/*  TAB 4: RBAC PERMISSIONS & USER AUTHORIZATIONS                  */
 /* ─────────────────────────────────────────────────────────────── */
-function TabRBAC() {
+function TabRBAC({ users = [], onUsersChange, onSelectTab }) {
   const C = useC();
   const { toast } = useToast();
-  const [perms, setPerms]   = useState(INITIAL_PERMS);
+  const [activeSubTab, setActiveSubTab] = useState('matrix'); // 'matrix' | 'users'
+  const [perms, setPerms] = useState(INITIAL_PERMS);
+  const [teamMembers, setTeamMembers] = useState(users);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved]   = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [managingPermsUser, setManagingPermsUser] = useState(null);
+  const [searchUser, setSearchUser] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [authFilter, setAuthFilter] = useState('all');
 
-  const toggle = (role, perm) => {
+  // Synchronize when parent users list changes
+  useEffect(() => {
+    if (users && users.length > 0) {
+      setTeamMembers(users);
+    }
+  }, [users]);
+
+  // Fetch actual saved permissions and team authorization state from backend
+  useEffect(() => {
+    let mounted = true;
+    axios.get('/admin/rbac/permissions')
+      .then(res => {
+        if (!mounted) return;
+        if (res.data?.roles) {
+          const formatted = {};
+          Object.entries(res.data.roles).forEach(([roleName, list]) => {
+            formatted[roleName] = {};
+            Object.keys(PERM_META).forEach(pk => {
+              formatted[roleName][pk] = Array.isArray(list) && list.includes(pk);
+            });
+          });
+          setPerms(prev => ({ ...prev, ...formatted }));
+        }
+        if (res.data?.team_members && res.data.team_members.length > 0) {
+          setTeamMembers(res.data.team_members);
+          if (onUsersChange) {
+            onUsersChange(res.data.team_members);
+          }
+        }
+      })
+      .catch(err => {
+        console.warn('Failed to load RBAC permissions from backend', err);
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => { mounted = false; };
+  }, [onUsersChange]);
+
+  const toggleRolePerm = (role, perm) => {
     if (ROLE_META[role]?.locked) return;
-    setPerms(prev => ({ ...prev, [role]: { ...prev[role], [perm]: !prev[role][perm] } }));
+    setPerms(prev => ({
+      ...prev,
+      [role]: { ...prev[role], [perm]: !prev[role]?.[perm] }
+    }));
     setSaved(false);
   };
 
@@ -2773,115 +3289,430 @@ function TabRBAC() {
     setSaved(false);
   };
 
-  const save = async () => {
+  const saveRolePermissions = async () => {
     setSaving(true);
-    try { await axios.post('/admin/rbac/permissions', { permissions: perms }); } catch {}
-    setSaving(false); setSaved(true);
-    toast.success('RBAC permissions updated and saved!');
-    setTimeout(() => setSaved(false), 3000);
+    try {
+      await axios.post('/admin/rbac/permissions', { permissions: perms });
+      setSaved(true);
+      toast.success('RBAC role permissions updated and saved to database!');
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save permissions');
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const handleResetUserToDefault = async (user) => {
+    try {
+      const res = await axios.post(`/admin/users/${user.id}/permissions`, { reset: true });
+      toast.success(`Authorizations for ${user.name} reset to ${ROLE_META[user.role]?.label || user.role} defaults.`);
+      const updated = res.data?.user || { ...user, has_custom_permissions: false, custom_permissions: null };
+      setTeamMembers(prev => prev.map(u => u.id === user.id ? { ...u, ...updated } : u));
+      if (onUsersChange) {
+        onUsersChange(prev => prev.map(u => u.id === user.id ? { ...u, ...updated } : u));
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reset user authorization.');
+    }
+  };
+
+  // Filter team members in User Authorizations view
+  const filteredUsers = useMemo(() => {
+    return teamMembers.filter(u => {
+      const q = searchUser.trim().toLowerCase();
+      const matchQ = !q || (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q);
+      const matchR = roleFilter === 'all' || u.role === roleFilter;
+      const matchA = authFilter === 'all'
+        || (authFilter === 'custom' && u.has_custom_permissions)
+        || (authFilter === 'default' && !u.has_custom_permissions);
+      return matchQ && matchR && matchA;
+    });
+  }, [teamMembers, searchUser, roleFilter, authFilter]);
+
+  const customCount = teamMembers.filter(u => u.has_custom_permissions).length;
+  const defaultCount = teamMembers.length - customCount;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* User Authorization Modal */}
+      {managingPermsUser && (
+        <UserPermissionsModal
+          user={managingPermsUser}
+          rolePermissions={perms}
+          onClose={() => setManagingPermsUser(null)}
+          onSaved={updatedUser => {
+            setTeamMembers(prev => prev.map(u => u.id === updatedUser.id ? { ...u, ...updatedUser } : u));
+            if (onUsersChange) {
+              onUsersChange(prev => prev.map(u => u.id === updatedUser.id ? { ...u, ...updatedUser } : u));
+            }
+          }}
+        />
+      )}
+
+      {/* Top Header & Sub-view Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 pb-1">
         <div>
-          <h2 className="text-lg font-black flex items-center gap-2" style={{ color: C.txt }}>
-            <Shield className="w-5 h-5" style={{ color: C.accent }} /> Role-Based Access Control
+          <h2 className="text-lg sm:text-xl font-black flex items-center gap-2" style={{ color: C.txt }}>
+            <Shield className="w-5 h-5 text-emerald-500" /> Access Control & Authorization (RBAC)
           </h2>
-          <p className="text-xs mt-0.5" style={{ color: C.txtMuted }}>Configure system permission levels per operational role</p>
+          <p className="text-xs mt-0.5" style={{ color: C.txtMuted }}>
+            Manage default role capabilities or configure individual permissions per team account
+          </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Permission Presets Dropdown */}
-          <LuxuryDropdownMenu
-            trigger={
-              <button
-                type="button"
-                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all hover:opacity-90 cursor-pointer"
-                style={{ background: C.card, borderColor: C.inputBdr, color: C.txt }}
-                aria-label="Permission presets menu"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Permission Templates</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-            }
-            items={[
-              { type: 'header', label: 'Preset Templates' },
-              { label: 'Reset to Factory Defaults', icon: RotateCcw, onClick: () => applyPreset('default') },
-              { label: 'Grant Expanded Staff Access', icon: UserCheck, description: 'Bookings, Services, History & Analytics', onClick: () => applyPreset('staff-expanded') },
-              { label: 'Strict Minimal Access Policy', icon: Shield, description: 'Restricts Staff to Bookings queue only', onClick: () => applyPreset('strict') },
-            ]}
-            menuWidth={260}
-            align="right"
-            isDark={C.isDark}
-          />
+        {/* Sub-tab Pill Switcher */}
+        <div className="inline-flex items-center p-1 rounded-2xl border self-start sm:self-auto" style={{ background: C.inner, borderColor: C.inputBdr }}>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('matrix')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${activeSubTab === 'matrix' ? 'text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            style={{
+              background: activeSubTab === 'matrix' ? 'linear-gradient(135deg,#059669,#0a5f3c)' : 'transparent',
+            }}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span>Role Matrix</span>
+          </button>
 
-          <button onClick={save} disabled={saving}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black text-white shadow-md transition-all hover:opacity-90 cursor-pointer"
-            style={{ background: 'linear-gradient(135deg,#059669,#0a5f3c)' }}>
-            {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : saved ? <CheckCheck className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
-            {saving ? 'Saving...' : saved ? 'Saved!' : 'Save Permissions'}
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('users')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${activeSubTab === 'users' ? 'text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            style={{
+              background: activeSubTab === 'users' ? 'linear-gradient(135deg,#2563eb,#1e40af)' : 'transparent',
+            }}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Per-User Authorization</span>
+            {customCount > 0 && (
+              <span className="text-[10px] font-black px-1.5 py-0.2 rounded-full bg-amber-400/25 text-amber-300">
+                {customCount}
+              </span>
+            )}
           </button>
         </div>
       </div>
 
-      <div className="space-y-3">
-        {Object.entries(ROLE_META).map(([role, meta]) => {
-          const Icon  = meta.icon;
-          const rp    = perms[role] || {};
-          const cnt   = Object.values(rp).filter(Boolean).length;
-          const total = Object.keys(PERM_META).length;
+      {/* ─────────────────────────────────────────────────────────── */}
+      {/* VIEW 1: ROLE-BASED ACCESS MATRIX                            */}
+      {/* ─────────────────────────────────────────────────────────── */}
+      {activeSubTab === 'matrix' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border"
+            style={{ background: C.card, borderColor: C.cardBorder, boxShadow: C.shadow }}>
+            <div>
+              <p className="text-xs font-bold" style={{ color: C.txt }}>Role Defaults Configuration</p>
+              <p className="text-[11px] mt-0.5" style={{ color: C.txtMuted }}>
+                Changes here apply to all team members who inherit standard role permissions
+              </p>
+            </div>
 
-          return (
-            <div key={role} className="rounded-2xl overflow-hidden" style={{ background: C.card, boxShadow: C.shadow }}>
-              {/* Role header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-4" style={{ borderBottom: `1px solid ${C.divider}` }}>
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm flex-shrink-0" style={{ background: meta.grad }}>
-                    <Icon className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="font-black text-sm" style={{ color: C.txt }}>{meta.label}</h3>
-                    <p className="text-xs" style={{ color: C.txtMuted }}>{meta.desc}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="flex gap-0.5">
-                    {Array.from({ length: total }).map((_, i) => (
-                      <span key={i} className="w-3 h-1.5 rounded-full" style={{ background: i < cnt ? C.accent : C.inner }} />
-                    ))}
-                  </div>
-                  <span className="text-xs font-bold" style={{ color: C.accent }}>{cnt}/{total}</span>
-                  {meta.locked && <span className="px-2 py-0.5 rounded-full text-[9px] font-black" style={{ background: C.inner, color: C.txtMuted }}>LOCKED</span>}
-                </div>
-              </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <LuxuryDropdownMenu
+                trigger={
+                  <button
+                    type="button"
+                    className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all hover:opacity-90 cursor-pointer"
+                    style={{ background: C.card, borderColor: C.inputBdr, color: C.txt }}
+                    aria-label="Permission presets menu"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Preset Templates</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                }
+                items={[
+                  { type: 'header', label: 'Preset Templates' },
+                  { label: 'Reset to Factory Defaults', icon: RotateCcw, onClick: () => applyPreset('default') },
+                  { label: 'Grant Expanded Staff Access', icon: UserCheck, description: 'Bookings, Services, History & Analytics', onClick: () => applyPreset('staff-expanded') },
+                  { label: 'Strict Minimal Access Policy', icon: Shield, description: 'Restricts Staff to Bookings queue only', onClick: () => applyPreset('strict') },
+                ]}
+                menuWidth={260}
+                align="right"
+                isDark={C.isDark}
+              />
 
-              {/* Permission grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
-                {Object.entries(PERM_META).map(([pk, pm], pi) => {
-                  const active = !!rp[pk];
-                  return (
-                    <div key={pk} onClick={() => toggle(role, pk)}
-                      className="flex flex-col items-center text-center gap-2 p-4 transition-all cursor-pointer select-none hover:opacity-80"
-                      style={{ borderLeft: pi % 3 !== 0 ? `1px solid ${C.divider}` : 'none', borderTop: pi >= 3 ? `1px solid ${C.divider}` : 'none' }}>
-                      <div className="w-8 h-8 rounded-xl flex items-center justify-center transition-all"
-                        style={{ background: active ? `${pm.color}15` : C.inner }}>
-                        <pm.icon className="w-4 h-4 transition-all" style={{ color: active ? pm.color : C.txtMuted }} />
+              <button
+                onClick={saveRolePermissions}
+                disabled={saving}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black text-white shadow-md transition-all hover:opacity-90 cursor-pointer disabled:opacity-50"
+                style={{ background: 'linear-gradient(135deg,#059669,#0a5f3c)' }}
+              >
+                {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : saved ? <CheckCheck className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+                <span>{saving ? 'Saving...' : saved ? 'Saved to DB!' : 'Save Role Permissions'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {Object.entries(ROLE_META).map(([role, meta]) => {
+              const Icon = meta.icon;
+              const rp = perms[role] || {};
+              const cnt = Object.values(rp).filter(Boolean).length;
+              const total = Object.keys(PERM_META).length;
+
+              return (
+                <div key={role} className="rounded-2xl overflow-hidden border" style={{ background: C.card, borderColor: C.cardBorder, boxShadow: C.shadow }}>
+                  {/* Role Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-4" style={{ borderBottom: `1px solid ${C.divider}` }}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm flex-shrink-0" style={{ background: meta.grad }}>
+                        <Icon className="w-5 h-5 text-white" />
                       </div>
                       <div>
-                        <p className="text-xs font-bold" style={{ color: C.txt }}>{pm.label}</p>
-                        <p className="text-[9px] mt-0.5" style={{ color: C.txtMuted }}>{pm.desc}</p>
+                        <h3 className="font-black text-sm" style={{ color: C.txt }}>{meta.label}</h3>
+                        <p className="text-xs" style={{ color: C.txtMuted }}>{meta.desc}</p>
                       </div>
-                      <Toggle on={active} onChange={() => toggle(role, pk)} disabled={meta.locked} id={`${role}-${pk}`} />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex gap-0.5">
+                        {Array.from({ length: total }).map((_, i) => (
+                          <span key={i} className="w-3 h-1.5 rounded-full" style={{ background: i < cnt ? C.accent : C.inner }} />
+                        ))}
+                      </div>
+                      <span className="text-xs font-bold tabular-nums" style={{ color: C.accent }}>{cnt}/{total}</span>
+                      {meta.locked && <span className="px-2 py-0.5 rounded-full text-[9px] font-black" style={{ background: C.inner, color: C.txtMuted }}>LOCKED</span>}
+                    </div>
+                  </div>
+
+                  {/* Capabilities Grid — responsive 2-col on mobile, 3-col on tablet, 6-col on desktop */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 divide-x-0 sm:divide-x" style={{ borderColor: C.divider }}>
+                    {Object.entries(PERM_META).map(([pk, pm]) => {
+                      const active = !!rp[pk];
+                      return (
+                        <div
+                          key={pk}
+                          onClick={() => toggleRolePerm(role, pk)}
+                          className={`flex flex-col items-center text-center gap-2 p-3.5 sm:p-4 transition-all select-none ${!meta.locked ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
+                            }`}
+                          style={{ borderColor: C.divider }}
+                        >
+                          <div
+                            className="w-8 h-8 rounded-xl flex items-center justify-center transition-all"
+                            style={{ background: active ? `${pm.color}15` : C.inner }}
+                          >
+                            <pm.icon className="w-4 h-4 transition-all" style={{ color: active ? pm.color : C.txtMuted }} />
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold leading-tight" style={{ color: C.txt }}>{pm.label}</p>
+                            <p className="text-[9px] mt-0.5 leading-tight" style={{ color: C.txtMuted }}>{pm.desc}</p>
+                          </div>
+                          <Toggle on={active} onChange={() => toggleRolePerm(role, pk)} disabled={meta.locked} id={`${role}-${pk}`} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────── */}
+      {/* VIEW 2: PER-USER AUTHORIZATION OVERRIDES                    */}
+      {/* ─────────────────────────────────────────────────────────── */}
+      {activeSubTab === 'users' && (
+        <div className="space-y-4">
+          {/* Summary KPI Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+            {[
+              { label: 'Total Team Accounts', value: teamMembers.length, color: '#3b82f6', bg: 'rgba(59,130,246,0.1)', icon: Users },
+              { label: 'Custom Overrides', value: customCount, color: '#d97706', bg: 'rgba(217,119,6,0.1)', icon: Crown },
+              { label: 'Role Defaults', value: defaultCount, color: '#10b981', bg: 'rgba(16,185,129,0.1)', icon: Shield },
+              { label: 'Protected Admins', value: teamMembers.filter(u => u.role === 'admin').length || 1, color: '#059669', bg: 'rgba(5,150,105,0.1)', icon: Lock },
+            ].map((kpi, idx) => (
+              <div key={idx} className="p-3.5 sm:p-4 rounded-2xl border flex items-center justify-between gap-2"
+                style={{ background: C.card, borderColor: C.cardBorder, boxShadow: C.shadow }}>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">{kpi.label}</p>
+                  <p className="text-lg sm:text-xl font-black mt-0.5 tabular-nums" style={{ color: C.txt }}>{kpi.value}</p>
+                </div>
+                <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: kpi.bg, color: kpi.color }}>
+                  <kpi.icon className="w-4 h-4" />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Filters Toolbar */}
+          <div className="p-3.5 sm:p-4 rounded-2xl border space-y-3" style={{ background: C.card, borderColor: C.cardBorder, boxShadow: C.shadow }}>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+              {/* Search */}
+              <div className="relative flex-1 min-w-0">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchUser}
+                  onChange={e => setSearchUser(e.target.value)}
+                  placeholder="Search accounts by name or email…"
+                  className="w-full min-h-[42px] pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl outline-none font-medium transition-all"
+                  style={{ background: C.inner, border: `1.5px solid ${C.inputBdr}`, color: C.txt }}
+                />
+                {searchUser && (
+                  <button type="button" onClick={() => setSearchUser('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Filter Chips */}
+              <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-1 sm:pb-0">
+                <select
+                  value={roleFilter}
+                  onChange={e => setRoleFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold rounded-xl border outline-none cursor-pointer"
+                  style={{ background: C.inner, borderColor: C.inputBdr, color: C.txt }}
+                >
+                  <option value="all">All Roles</option>
+                  <option value="staff">Staff Coordinators</option>
+                  <option value="therapist">Therapists</option>
+                  <option value="admin">Administrators</option>
+                </select>
+
+                <select
+                  value={authFilter}
+                  onChange={e => setAuthFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold rounded-xl border outline-none cursor-pointer"
+                  style={{ background: C.inner, borderColor: C.inputBdr, color: C.txt }}
+                >
+                  <option value="all">All Authorizations</option>
+                  <option value="custom">Custom Overrides Only</option>
+                  <option value="default">Role Defaults Only</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* User Authorizations List — responsive touch cards on mobile, table on desktop */}
+          <div className="rounded-2xl border overflow-hidden" style={{ background: C.card, borderColor: C.cardBorder, boxShadow: C.shadow }}>
+            {filteredUsers.length === 0 ? (
+              <div className="p-10 text-center space-y-2">
+                <Users className="w-8 h-8 text-slate-400 mx-auto opacity-50" />
+                <p className="text-sm font-bold" style={{ color: C.txt }}>No user accounts match your filters</p>
+                <p className="text-xs text-slate-400">Try clearing search or changing authorization criteria</p>
+              </div>
+            ) : (
+              <div className="divide-y" style={{ borderColor: C.divider }}>
+                {filteredUsers.map(user => {
+                  const meta = ROLE_META[user.role] || ROLE_META.staff;
+                  const isUserAdmin = user.role === 'admin';
+                  const activePerms = user.effective_permissions || [];
+
+                  return (
+                    <div
+                      key={user.id}
+                      className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-colors hover:bg-slate-500/5"
+                    >
+                      {/* Left: User identity */}
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <Avatar name={user.name} gradient={meta.grad} size={42} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-black truncate" style={{ color: C.txt }}>{user.name}</p>
+                            <RolePill role={user.role} />
+                            <StatusDot status={user.status} />
+                          </div>
+                          <p className="text-xs text-slate-400 truncate mt-0.5">{user.email}</p>
+                        </div>
+                      </div>
+
+                      {/* Middle: Authorization Status & Capabilities pills */}
+                      <div className="flex-1 lg:px-4 space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                            Authorization:
+                          </span>
+                          {isUserAdmin ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black px-2.5 py-0.5 rounded-full"
+                              style={{ background: 'rgba(5,150,105,0.15)', color: '#059669' }}>
+                              <Crown className="w-3 h-3" /> Full Administrator (All 6 Granted)
+                            </span>
+                          ) : user.has_custom_permissions ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black px-2.5 py-0.5 rounded-full"
+                              style={{ background: 'rgba(217,119,6,0.15)', color: '#d97706' }}>
+                              <Crown className="w-3 h-3" /> Custom Overrides ({activePerms.length} enabled)
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black px-2.5 py-0.5 rounded-full"
+                              style={{ background: 'rgba(59,130,246,0.12)', color: '#3b82f6' }}>
+                              <Shield className="w-3 h-3" /> Role Default ({activePerms.length} enabled via {meta.label})
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Active permissions tags */}
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {activePerms.map(pk => {
+                            const pm = PERM_META[pk];
+                            return (
+                              <span
+                                key={pk}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border"
+                                style={{
+                                  background: pm ? `${pm.color}10` : C.inner,
+                                  borderColor: pm ? `${pm.color}25` : C.inputBdr,
+                                  color: pm?.color || C.txtSec,
+                                }}
+                              >
+                                <span className="w-1.5 h-1.5 rounded-full" style={{ background: pm?.color || C.accent }} />
+                                {pm?.label || pk}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Right: Actions */}
+                      <div className="flex items-center gap-2 self-start lg:self-center shrink-0 flex-wrap">
+                        {!isUserAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setManagingPermsUser(user)}
+                              className="px-3.5 py-2 rounded-xl text-xs font-bold border transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-sm"
+                              style={{
+                                background: user.has_custom_permissions ? 'linear-gradient(135deg,#d97706,#b45309)' : C.inner,
+                                borderColor: user.has_custom_permissions ? '#d97706' : C.inputBdr,
+                                color: user.has_custom_permissions ? '#fff' : C.txt,
+                              }}
+                            >
+                              <Shield className="w-3.5 h-3.5" />
+                              <span>{user.has_custom_permissions ? 'Edit Overrides' : 'Customize Authorization'}</span>
+                            </button>
+
+                            {user.has_custom_permissions && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetUserToDefault(user)}
+                                title="Reset to role default permissions"
+                                className="px-3 py-2 rounded-xl text-xs font-bold border transition-all hover:opacity-85 text-slate-400 hover:text-red-400 cursor-pointer flex items-center gap-1"
+                                style={{ background: C.inner, borderColor: C.inputBdr }}
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Reset</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+
+                        {isUserAdmin && (
+                          <span className="text-xs text-slate-400 italic px-2 py-1">
+                            System Governance Locked
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
               </div>
-            </div>
-          );
-        })}
-      </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2911,7 +3742,7 @@ export default function AdminUserMaintenance() {
               }));
               setUsers(prev => [...apiTherapists, ...prev.filter(u => u.role !== 'therapist')]);
             }
-          }).catch(() => {});
+          }).catch(() => { });
         }
       })
       .catch(() => {
@@ -2925,7 +3756,7 @@ export default function AdminUserMaintenance() {
               }));
               setUsers(prev => [...apiTherapists, ...prev.filter(u => u.role !== 'therapist')]);
             }
-          }).catch(() => {});
+          }).catch(() => { });
       });
   }, []);
 
@@ -2955,7 +3786,7 @@ export default function AdminUserMaintenance() {
         )}
         {activeTab === 'rbac' && (
           <motion.div key="rbac" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.16 }}>
-            <TabRBAC />
+            <TabRBAC users={users} onUsersChange={setUsers} onSelectTab={handleNavigateTab} />
           </motion.div>
         )}
       </AnimatePresence>

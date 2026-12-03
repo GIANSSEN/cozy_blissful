@@ -40,7 +40,10 @@ Route::middleware('auth:sanctum')->group(function () {
                 'name'  => $user->name,
                 'email' => $user->email,
             ],
-            'role' => $user->getRoleNames()->first() ?? 'client'
+            'role' => $user->getRoleNames()->first() ?? 'client',
+            'permissions' => $user->getEffectivePermissions(),
+            'has_custom_permissions' => !is_null($user->custom_permissions),
+            'custom_permissions' => $user->custom_permissions,
         ]);
     });
 
@@ -65,8 +68,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/services/{id}', [AdminController::class, 'updateService']);
         Route::delete('/services/{id}', [AdminController::class, 'deleteService']);
 
-        // RBAC Permissions
+        // RBAC Permissions (Role-level & User-level authorization)
+        Route::get('/rbac/permissions', [AdminController::class, 'getPermissions']);
         Route::post('/rbac/permissions', [AdminController::class, 'updatePermissions']);
+        Route::post('/users/{id}/permissions', [AdminController::class, 'updateUserPermissions']);
+        Route::put('/users/{id}/permissions', [AdminController::class, 'updateUserPermissions']);
 
         // Team Members CRUD (Therapists & Staff Coordinator - NO Admin allowed)
         Route::get('/team-members', [AdminController::class, 'getTeamMembers']);
@@ -117,7 +123,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Group 4: /booking/* -> Client only for booking management
     Route::middleware('role:client')->prefix('booking')->group(function () {
         Route::get('/dashboard', [ClientController::class, 'index']);
-        Route::post('/store', [ClientController::class, 'store']);
+        Route::post('/store', [ClientController::class, 'store'])->middleware('throttle:booking-creation');
         Route::get('/available-slots', [ClientController::class, 'getAvailableSlots']);
         Route::post('/{id}/cancel', [ClientController::class, 'cancel']);
         Route::post('/{id}/reschedule', [ClientController::class, 'reschedule']);
