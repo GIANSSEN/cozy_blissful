@@ -44,11 +44,11 @@ trait ValidatesBookingCapacity
     ): bool {
         $end = $newStart->copy()->addMinutes(max(15, $durationMin));
 
-        $workingCount = User::role('therapist')
+        $workingCount = User::role('therapist')->active()
             ->whereHas('availabilities', fn ($q) => $q->whereDate('date', $newStart->toDateString()))
             ->count();
         if ($workingCount === 0) {
-            $workingCount = User::role('therapist')->count();
+            $workingCount = User::role('therapist')->active()->count();
         }
 
         return SessionWindow::overlappingSessionCount($newStart, $end, array_filter([$ignoreAppointmentId])) >= max(1, $workingCount);

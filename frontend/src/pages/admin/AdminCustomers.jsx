@@ -298,7 +298,7 @@ const CustomerCard = ({ customer: c, onViewProfile, onDeleteCustomer, C, idx }) 
           <span className="flex items-center gap-1 text-slate-500 dark:text-slate-400">
             <Hash className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
             <span className="font-black text-slate-900 dark:text-white">{c.bookings || 0}</span>
-            <span className="text-[10px] text-slate-400">{c.bookings === 1 ? 'session' : 'sessions'}</span>
+            <span className="text-[10px] text-slate-400">{c.bookings === 1 ? 'visit' : 'visits'}</span>
           </span>
           <span className="text-slate-300 dark:text-slate-700 select-none">·</span>
           <span className="text-emerald-700 dark:text-emerald-400 font-black whitespace-nowrap">
@@ -397,7 +397,7 @@ const CustomerTableRow = ({ customer: c, onViewProfile, onDeleteCustomer, format
 
       {/* Sessions */}
       <td className="py-3 px-3 sm:px-4 text-xs font-black text-slate-800 dark:text-slate-200 whitespace-nowrap">
-        {c.bookings || 0} <span className="text-[10px] font-normal text-slate-400">{c.bookings === 1 ? 'session' : 'sessions'}</span>
+        {c.bookings || 0} <span className="text-[10px] font-normal text-slate-400">{c.bookings === 1 ? 'visit' : 'visits'}</span>
       </td>
 
       {/* Spend */}
@@ -527,17 +527,19 @@ const AdminCustomers = () => {
     if (!newCustomer?.id) throw new Error('Invalid server response.');
     setCustomers(prev => [newCustomer, ...prev]);
     setShowAddModal(false);
-    toast.success(`Client "${formatDisplayName(newCustomer.name)}" registered successfully`);
+    toast.success(res.data?.message || `Client "${formatDisplayName(newCustomer.name)}" registered successfully`);
   };
 
   /* Update profile (name, phone, notes) — errors propagate to the detail modal */
   const handleUpdateProfile = async (customerId, payload) => {
-    await API.put(`/admin/customers/${customerId}`, payload);
-    setCustomers(prev => prev.map(c => c.id === customerId ? { ...c, ...payload } : c));
+    const res = await API.put(`/admin/customers/${customerId}`, payload);
+    // Use what the server saved (it normalizes names and phone numbers).
+    const saved = res.data?.customer || payload;
+    setCustomers(prev => prev.map(c => c.id === customerId ? { ...c, ...saved } : c));
     if (selectedCustomer?.id === customerId) {
-      setSelectedCustomer(prev => (prev ? { ...prev, ...payload } : prev));
+      setSelectedCustomer(prev => (prev ? { ...prev, ...saved } : prev));
     }
-    toast.success('Customer details updated successfully!');
+    toast.success(res.data?.message || 'Customer details updated.');
   };
 
   /* Delete customer */
@@ -592,7 +594,7 @@ const AdminCustomers = () => {
   const KPI = [
     { label: 'Total Clients', value: metrics.total, badge: 'Registered', badgeClass: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/15', iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400', Icon: Users },
     { label: 'Active Clients', value: metrics.active, badge: 'With Bookings', badgeClass: 'text-teal-700 dark:text-teal-300 bg-teal-500/15', iconBg: 'bg-teal-500/10 text-teal-600 dark:text-teal-400', Icon: UserCheck },
-    { label: 'Total Sessions', value: metrics.totalSessions, badge: 'Concluded', badgeClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/15', iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400', Icon: Calendar },
+    { label: 'Total Visits', value: metrics.totalSessions, badge: 'All time', badgeClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/15', iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400', Icon: Calendar },
     { label: 'Total Revenue', value: formatCurrency(metrics.totalRevenue), badge: 'Lifetime', badgeClass: 'text-purple-700 dark:text-purple-300 bg-purple-500/15', iconBg: 'bg-purple-500/10 text-purple-600 dark:text-purple-400', Icon: TrendingUp },
   ];
 
@@ -880,14 +882,14 @@ const AdminCustomers = () => {
             >
               <div className="overflow-x-auto" role="region" aria-label="Customer registry table, scroll horizontally on small screens" tabIndex={0}>
                 <table className="w-full text-left border-collapse min-w-[760px]">
-                  <caption className="sr-only">Registered clients with sessions and lifetime spend</caption>
+                  <caption className="sr-only">Registered clients with visits and lifetime spend</caption>
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/60 text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       <th scope="col" className="py-3 px-3 sm:px-4">Client Name</th>
                       <th scope="col" className="py-3 px-3 sm:px-4">Email</th>
                       <th scope="col" className="py-3 px-3 sm:px-4">Phone / WhatsApp</th>
                       <th scope="col" className="py-3 px-3 sm:px-4">Joined Date</th>
-                      <th scope="col" className="py-3 px-3 sm:px-4">Sessions</th>
+                      <th scope="col" className="py-3 px-3 sm:px-4">Visits</th>
                       <th scope="col" className="py-3 px-3 sm:px-4">Lifetime Spend</th>
                       <th scope="col" className="py-3 px-3 sm:px-4 text-right">Actions</th>
                     </tr>
@@ -1475,7 +1477,7 @@ const CustomerDetailModal = ({ customer, onClose, onSaveProfile, onDeleteCustome
             </div>
 
             <div className="flex items-center gap-2 text-[11px] font-bold text-emerald-100/90 ml-auto">
-              <span>{customer.bookings || 0} Sessions</span>
+              <span>{customer.bookings || 0} {customer.bookings === 1 ? 'Visit' : 'Visits'}</span>
               <span>·</span>
               <span className="text-emerald-200 font-black">{formatCurrency(customer.totalSpent)} Total</span>
             </div>
@@ -1502,7 +1504,7 @@ const CustomerDetailModal = ({ customer, onClose, onSaveProfile, onDeleteCustome
                 tabIndex={isActive ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, tab.id, [{ id: 'history' }, { id: 'notes' }, { id: 'edit' }])}
-                className={`pb-2.5 px-3 min-h-[44px] text-xs font-extrabold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer select-none whitespace-nowrap focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset ${
+                className={`pb-2.5 px-3 min-h-[44px] text-xs font-extrabold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer select-none whitespace-nowrap rounded-t-lg outline-none focus:outline-none focus-visible:outline-none focus-visible:bg-emerald-500/10 ${
                   isActive
                     ? 'border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-300'
                     : 'border-transparent text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -1798,10 +1800,10 @@ const CustomerDetailModal = ({ customer, onClose, onSaveProfile, onDeleteCustome
           <button
             type="button"
             onClick={() => onDeleteCustomer(customer)}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-red-600 bg-red-500/10 hover:bg-red-500/20 focus-visible:ring-2 focus-visible:ring-red-500 transition cursor-pointer active:scale-95 w-full sm:w-auto"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/10 focus-visible:ring-2 focus-visible:ring-red-500 transition cursor-pointer w-full sm:w-auto"
           >
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Delete Client Account</span>
+            <span>Delete customer</span>
           </button>
 
           <button
@@ -1858,7 +1860,7 @@ const DeleteCustomerModal = ({ customer, onClose, onConfirm }) => {
           <p className="flex items-center gap-1 font-bold mb-0.5">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" /> Permanent Action:
           </p>
-          This will permanently purge this client account, saved observations, and session logs from Cozy Blissful.
+          This permanently removes the account and its unpaid or cancelled booking records. Accounts with open bookings or paid bookings cannot be deleted.
         </div>
 
         <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 pt-2">

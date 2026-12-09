@@ -7,7 +7,7 @@ import { useToast } from '../../context/ToastContext';
 import axios from '../../api/axios';
 import {
   Users, Calendar, Shield, Save,
-  CheckCircle2, Crown, Stethoscope, UserCog, User,
+  Crown, Stethoscope, UserCog, User,
   Search, X, Edit3,
   ChevronDown,
   TrendingUp, Activity, SlidersHorizontal,
@@ -19,7 +19,7 @@ import {
   Trash2, MoreVertical, ArrowUpDown, Download, RotateCcw,
   CalendarDays, Clock, Sun, Moon, Sunrise, Undo2
 } from 'lucide-react';
-import { LuxurySelect, LuxuryDropdownMenu, LuxuryCombobox } from '../../components/ui/LuxuryDropdown';
+import { LuxurySelect, LuxuryDropdownMenu } from '../../components/ui/LuxuryDropdown';
 
 /* ─────────────────────────────────────────────────────────────── */
 /*  CONFIG & CONSTANTS                                              */
@@ -48,61 +48,12 @@ const PERM_META = {
   userMgmt: { label: 'User Mgmt', desc: 'Create & manage accounts', icon: Users, color: '#0ea5e9' },
 };
 
-export const THERAPIST_DEFAULT_COMMISSION = 40;
-export const ADMIN_DEFAULT_COMMISSION = 60;
-
-const COMMISSION_TIERS = [
-  {
-    value: 40,
-    label: '40% Standard Therapist Split',
-    description: 'Therapist earns 40% · Salon retains 60% per completed appointment',
-    tag: 'Standard',
-    tagColor: '#d97706',
-    tagBg: 'rgba(217,119,6,0.12)',
-  },
-  {
-    value: 45,
-    label: '45% Senior Specialist Split',
-    description: 'Therapist earns 45% · Salon retains 55% per completed appointment',
-    tag: 'Senior',
-    tagColor: '#3b82f6',
-    tagBg: 'rgba(59,130,246,0.12)',
-  },
-  {
-    value: 50,
-    label: '50% Master Specialist Split',
-    description: 'Therapist earns 50% · Salon retains 50% for premier signature sessions',
-    tag: 'Master',
-    tagColor: '#10b981',
-    tagBg: 'rgba(16,185,129,0.12)',
-  },
-];
-
 const INITIAL_PERMS = {
   admin: { bookings: true, services: true, history: true, settings: true, analytics: true, userMgmt: true },
   staff: { bookings: true, services: true, history: true, settings: false, analytics: true, userMgmt: false },
   therapist: { bookings: true, services: false, history: false, settings: false, analytics: false, userMgmt: false },
 };
 
-const MOCK_USERS = [
-  { id: 1, name: 'Anna Reyes', email: 'anna@cozy.spa', phone: '+63 919 555 6666', role: 'therapist', specialty: 'Swedish & Hot Stone', status: 'active', joined: '2025-02-20', commRate: 40 },
-  { id: 2, name: 'Grace Tan', email: 'grace@cozy.spa', phone: '+63 921 999 0000', role: 'therapist', specialty: 'Shiatsu & Aromatherapy', status: 'inactive', joined: '2025-06-01', commRate: 40 },
-  { id: 3, name: 'Leo Garcia', email: 'leo@cozy.spa', phone: '+63 920 777 8888', role: 'therapist', specialty: 'Deep Tissue & Sports', status: 'active', joined: '2025-05-15', commRate: 45 },
-  { id: 4, name: 'Maria Santos', email: 'maria@cozy.spa', phone: '+63 917 111 2222', role: 'staff', specialty: 'Front Desk Coordinator', status: 'active', joined: '2025-03-10', commRate: 0 },
-  { id: 5, name: 'Juan Dela Cruz', email: 'juan@cozy.spa', phone: '+63 918 333 4444', role: 'staff', specialty: 'Operations Lead', status: 'active', joined: '2025-04-01', commRate: 0 },
-  { id: 6, name: 'Elena Ramos', email: 'elena@cozy.spa', phone: '+63 922 444 5555', role: 'staff', specialty: 'Booking Coordinator', status: 'active', joined: '2025-07-12', commRate: 0 },
-];
-
-const THERAPIST_SPECIALTY_PRESETS = [
-  'Swedish & Deep Tissue', 'Hot Stone Massage', 'Shiatsu',
-  'Sports & Recovery', 'Aromatherapy', 'Prenatal Massage',
-  'Foot Reflexology', 'Thai Massage',
-];
-
-const STAFF_POSITION_PRESETS = [
-  'Front Desk Coordinator', 'Operations Lead', 'Booking Coordinator',
-  'Guest Relations', 'Shift Supervisor', 'Billing & Finance',
-];
 
 /* ─────────────────────────────────────────────────────────────── */
 /*  THEME HOOK                                                      */
@@ -296,7 +247,7 @@ function ModalShell({ children, onClose, maxWidth = 'max-w-lg', labelledBy, desc
 /* ─────────────────────────────────────────────────────────────── */
 /*  MODAL: USER DETAIL                                              */
 /* ─────────────────────────────────────────────────────────────── */
-function UserDetailModal({ user, onClose, onEdit, onManageSchedule, onManagePermissions, C }) {
+function UserDetailModal({ user, onClose, onEdit, onManagePermissions, C }) {
   if (!user) return null;
   const meta = ROLE_META[user.role] || ROLE_META.staff;
   const Icon = meta.icon;
@@ -316,7 +267,11 @@ function UserDetailModal({ user, onClose, onEdit, onManageSchedule, onManagePerm
                 <span className="text-[9px] font-black px-2.5 py-1 rounded-full bg-white/20 uppercase tracking-wider text-white inline-flex items-center gap-1 whitespace-nowrap">
                   <Icon className="w-3 h-3" aria-hidden="true" /> {meta.label}
                 </span>
-                <StatusDot status={user.status} />
+                <span className="text-[9px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap bg-white shadow-sm"
+                  style={{ color: user.status === 'active' ? '#047857' : '#475569' }}>
+                  <span aria-hidden className={`w-1.5 h-1.5 rounded-full ${user.status === 'active' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  {user.status === 'active' ? 'Active' : 'Inactive'}
+                </span>
               </div>
             </div>
           </div>
@@ -326,8 +281,7 @@ function UserDetailModal({ user, onClose, onEdit, onManageSchedule, onManagePerm
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {[
               { label: 'Phone', value: user.phone || '—', icon: Phone },
-              { label: 'Specialization', value: user.specialty || '—', icon: Briefcase },
-              { label: 'Commission Tier', value: user.role === 'therapist' ? `${user.commRate || 40}% commission rate` : 'Salary-based (monthly payroll)', icon: TrendingUp },
+              { label: user.role === 'therapist' ? 'Specialty' : 'Position', value: user.specialty || '—', icon: Briefcase },
               { label: 'Date Joined', value: formatJoinedDate(user.joined), icon: Calendar },
             ].map(({ label, value, icon: Ic }) => (
               <div key={label} className="p-3.5 rounded-2xl space-y-1" style={{ background: C.inner }}>
@@ -376,28 +330,24 @@ function UserDetailModal({ user, onClose, onEdit, onManageSchedule, onManagePerm
           </div>
         </div>
 
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 flex flex-col-reverse sm:flex-row gap-2 flex-shrink-0" style={{ borderTop: `1px solid ${C.divider}`, paddingBottom: 'calc(0.875rem + env(safe-area-inset-bottom))' }}>
-          <button onClick={onClose} className="min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-bold transition-all hover:opacity-80 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
-            style={{ background: C.inner, color: C.txtSec }}>Close</button>
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center gap-2 flex-shrink-0" style={{ borderTop: `1px solid ${C.divider}`, paddingBottom: 'calc(0.875rem + env(safe-area-inset-bottom))' }}>
           {onManagePermissions && user.role !== 'admin' && (
             <button onClick={() => { onClose(); onManagePermissions(user); }}
-              className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer hover:opacity-90 active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
-              style={{ background: C.inner, borderColor: C.inputBdr, color: C.txt }}>
+              className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all cursor-pointer hover:opacity-90 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+              style={{ background: 'transparent', borderColor: C.inputBdr, color: C.txt }}>
               <Shield className="w-4 h-4 text-emerald-500" aria-hidden="true" />
-              <span>Permissions</span>
+              Permissions
             </button>
           )}
-          {onManageSchedule && (user.role === 'therapist' || user.role === 'staff') && (
-            <button onClick={() => { onClose(); onManageSchedule(user.id); }}
-              className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer hover:opacity-90 active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
-              style={{ background: C.inner, borderColor: C.inputBdr, color: C.txt }}>
-              <Calendar className="w-4 h-4 text-amber-500" aria-hidden="true" />
-              <span>Shifts</span>
+          <div className="flex items-center gap-2 ml-auto">
+            <button onClick={onClose} className="min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-bold whitespace-nowrap transition-all hover:opacity-80 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+              style={{ background: C.inner, color: C.txtSec }}>Close</button>
+            <button onClick={() => { onClose(); onEdit(user); }}
+              className="min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-bold text-white whitespace-nowrap inline-flex items-center gap-1.5 shadow-lg transition-all hover:opacity-90 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:outline-none"
+              style={{ background: 'linear-gradient(135deg,#059669,#0a5f3c)' }}>
+              <Edit3 className="w-4 h-4" aria-hidden="true" /> Edit profile
             </button>
-          )}
-          <button onClick={() => { onClose(); onEdit(user); }}
-            className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-bold text-white shadow-lg transition-all hover:opacity-90 active:scale-95 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:outline-none"
-            style={{ background: 'linear-gradient(135deg,#059669,#0a5f3c)' }}>Edit Profile</button>
+          </div>
         </div>
       </div>
     </ModalShell>
@@ -832,8 +782,7 @@ function AddEditUserModal({ user, onClose, onSave }) {
     phone: user?.phone || '',
     role: user?.role || 'therapist',
     status: user?.status || 'active',
-    specialty: user?.specialty || (user?.role === 'staff' ? 'Front Desk Coordinator' : 'Swedish & Deep Tissue'),
-    commRate: user?.commRate || 40,
+    specialty: user?.specialty || '',
     password: '',
     confirmPassword: '',
   });
@@ -866,13 +815,7 @@ function AddEditUserModal({ user, onClose, onSave }) {
 
   const handleRoleChange = useCallback((newRole) => {
     if (newRole === 'admin') return;
-    setForm(p => ({
-      ...p,
-      role: newRole,
-      specialty: newRole === 'therapist'
-        ? (p.specialty && !STAFF_POSITION_PRESETS.includes(p.specialty) ? p.specialty : 'Swedish & Deep Tissue')
-        : (p.specialty && !THERAPIST_SPECIALTY_PRESETS.includes(p.specialty) ? p.specialty : 'Front Desk Coordinator'),
-    }));
+    setForm(p => ({ ...p, role: newRole }));
     setErrors(prev => {
       const u = { ...prev };
       delete u.role;
@@ -949,11 +892,12 @@ function AddEditUserModal({ user, onClose, onSave }) {
       e.email = 'Enter a valid email address (e.g. maria@cozy.spa).';
     }
 
-    // Phone: MUST mirror backend regex /^[0-9+()\- ]{7,25}$/ (no dots/letters)
+    // Phone: mirrors the backend — a PH mobile number; spaces, dashes and brackets are ignored.
     const phoneTrimmed = (form.phone || '').trim();
     if (phoneTrimmed) {
-      if (phoneTrimmed.length < 7 || phoneTrimmed.length > 25 || !/^[0-9+()\- ]{7,25}$/.test(phoneTrimmed)) {
-        e.phone = 'Enter a valid phone (7–25 chars: digits, spaces, + ( ) - ). E.g. +63 917 123 4567.';
+      const compact = phoneTrimmed.replace(/[\s\-().]/g, '');
+      if (!/^(09\d{9}|\+?639\d{9})$/.test(compact)) {
+        e.phone = 'Enter a valid PH mobile number (e.g. 0917 123 4567 or +63 917 123 4567).';
       }
     }
 
@@ -1161,7 +1105,7 @@ function AddEditUserModal({ user, onClose, onSave }) {
                 className="w-full min-h-[44px] px-3.5 py-2.5 text-sm rounded-xl outline-none font-medium transition-all focus:ring-2 focus:ring-emerald-500/40 placeholder:text-slate-500"
                 style={inputStyle(errors.phone)}
               />
-              <span id="member-phone-hint" className="sr-only">Digits, spaces, plus, parentheses and dashes only, 7 to 25 characters.</span>
+              <span id="member-phone-hint" className="sr-only">Optional. Philippine mobile number, for example 0917 123 4567 or +63 917 123 4567.</span>
             </FormField>
           </div>
 
@@ -1248,57 +1192,32 @@ function AddEditUserModal({ user, onClose, onSave }) {
             )}
           </fieldset>
 
-          {/* Specialization / Position (Collision-safe combobox with quick preset pills) */}
-          <div className="space-y-2">
-            <LuxuryCombobox
-              id="form-specialty-combobox"
+          {/* Specialization / Position — free text, no presets */}
+          <FormField
+            label={form.role === 'therapist' ? 'Treatment specialty' : 'Position title'}
+            required
+            error={errors.specialty}
+            icon={Briefcase}
+            htmlFor="member-specialty"
+            hint={`${(form.specialty || '').length}/150`}
+          >
+            <input
+              id="member-specialty"
+              name="specialty"
+              type="text"
+              maxLength={150}
+              autoComplete="off"
               value={form.specialty}
-              onChange={v => set('specialty', v)}
-              presets={form.role === 'therapist' ? THERAPIST_SPECIALTY_PRESETS : STAFF_POSITION_PRESETS}
-              placeholder={form.role === 'therapist' ? "e.g. Swedish & Deep Tissue" : "e.g. Front Desk Coordinator"}
-              label={form.role === 'therapist' ? "Treatment Specialization" : "Operational Position Title"}
-              icon={Briefcase}
+              onChange={e => set('specialty', e.target.value)}
+              placeholder={form.role === 'therapist' ? 'e.g. Swedish & deep tissue massage' : 'e.g. Front desk coordinator'}
               required
-              error={errors.specialty}
-              isDark={C.isDark}
-              portal={false}
+              aria-required
+              aria-invalid={!!errors.specialty}
+              aria-describedby={errors.specialty ? 'member-specialty-error' : undefined}
+              className="w-full min-h-[44px] px-3.5 py-2.5 text-sm rounded-xl outline-none font-medium transition-all focus:ring-2 focus:ring-emerald-500/40 placeholder:text-slate-500"
+              style={inputStyle(errors.specialty)}
             />
-
-            {/* Quick-Pick Popular Presets Pill Bar */}
-            <div className="space-y-1 pt-0.5">
-              <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                Quick Preset Picks:
-              </span>
-              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scrollbar p-0.5">
-                {(form.role === 'therapist' ? THERAPIST_SPECIALTY_PRESETS : STAFF_POSITION_PRESETS).map(preset => {
-                  const isSelected = (form.specialty || '').trim() === preset;
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => set('specialty', isSelected ? '' : preset)}
-                      aria-pressed={isSelected}
-                      aria-label={`${isSelected ? 'Remove' : 'Select'} preset ${preset}`}
-                      className={`min-h-[32px] text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-all cursor-pointer select-none active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none ${isSelected
-                          ? 'border-emerald-500 bg-emerald-500/20 text-emerald-400 shadow-sm'
-                          : 'hover:border-slate-500/40 text-slate-400 hover:text-slate-200'
-                        }`}
-                      style={{
-                        background: isSelected
-                          ? (C.isDark ? 'rgba(5,150,105,0.2)' : 'rgba(5,150,105,0.12)')
-                          : C.inner,
-                        borderColor: isSelected ? '#059669' : C.inputBdr,
-                        color: isSelected ? (C.isDark ? '#34d399' : '#059669') : C.txtSec,
-                      }}
-                    >
-                      {preset}
-                      {isSelected && <Check className="w-2.5 h-2.5 inline-block ml-1 text-emerald-500 stroke-[3]" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+          </FormField>
 
           {/* Security Credentials Section */}
           <div className="space-y-3 pt-3 border-t" style={{ borderColor: C.divider }}>
@@ -1485,51 +1404,49 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
     });
   }, [users, search, roleFilter, statusFilter, sortBy]);
 
+  // Only change the list after the server confirms — never pretend an action worked.
   const toggleStatus = async id => {
     try {
       const res = await axios.post(`/admin/team-members/${id}/toggle-status`);
       const nextStatus = res.data?.status;
-      onUsersChange(prev => prev.map(u => {
-        if (u.id !== id) return u;
-        const s = nextStatus || (u.status === 'active' ? 'inactive' : 'active');
-        toast.info(`${u.name} set to ${s}`);
-        return { ...u, status: s };
-      }));
-    } catch {
-      onUsersChange(prev => prev.map(u => {
-        if (u.id !== id) return u;
-        const next = u.status === 'active' ? 'inactive' : 'active';
-        toast.info(`${u.name} set to ${next}`);
-        return { ...u, status: next };
-      }));
+      if (!nextStatus) throw new Error('Unexpected server response.');
+      onUsersChange(prev => prev.map(u => (u.id === id ? { ...u, status: nextStatus } : u)));
+      toast.success(res.data?.message || `Status set to ${nextStatus}.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not change the status. Please try again.');
     }
   };
 
   const handleDelete = async (id, name) => {
     try {
-      await axios.delete(`/admin/team-members/${id}`);
+      const res = await axios.delete(`/admin/team-members/${id}`);
       onUsersChange(prev => prev.filter(u => u.id !== id));
-      toast.success(`${name} removed successfully.`);
-    } catch {
-      onUsersChange(prev => prev.filter(u => u.id !== id));
-      toast.info(`${name} removed from list.`);
+      toast.success(res.data?.message || `${name} removed.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || `Could not remove ${name}. Please try again.`);
     } finally {
       setUserToDelete(null);
     }
   };
 
-  const handleCopyTempPassword = useCallback(user => {
-    const rand = typeof crypto !== 'undefined' && crypto.getRandomValues
-      ? crypto.getRandomValues(new Uint32Array(1))[0] % 9000 + 1000
-      : Math.floor(1000 + Math.random() * 9000);
-    const tempPw = `Cozy@${rand}!`;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(tempPw).then(
-        () => toast.success(`Temporary password for ${user.name} copied. Share it securely — it won't be shown again.`),
-        () => toast.info(`Temporary password for ${user.name}: ${tempPw}`)
-      );
-    } else {
-      toast.info(`Generated temporary password: ${tempPw}`);
+  // The server sets a new random password and returns it once; it is never made up in the browser.
+  const handleCopyTempPassword = useCallback(async user => {
+    if (!window.confirm(`Reset ${user.name}'s password? Their current password stops working and they are signed out.`)) return;
+    try {
+      const res = await axios.post(`/admin/team-members/${user.id}/reset-password`);
+      const tempPw = res.data?.temporary_password;
+      if (!tempPw) throw new Error('Unexpected server response.');
+      const show = () => window.prompt(`New temporary password for ${user.name} (shown only once — copy it now):`, tempPw);
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(tempPw).then(
+          () => toast.success(`New temporary password for ${user.name} copied to the clipboard. Share it privately.`),
+          show,
+        );
+      } else {
+        show();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not reset the password. Please try again.');
     }
   }, [toast]);
 
@@ -1557,35 +1474,20 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
       password_confirmation: form.confirmPassword,
     };
     if (editingUser) {
-      try {
-        const res = await axios.put(`/admin/team-members/${editingUser.id}`, payload);
-        const updated = res.data?.user || { ...editingUser, ...payload };
-        onUsersChange(prev => prev.map(u => u.id === editingUser.id ? updated : u));
-        toast.success('Team member profile updated successfully!');
-        setEditingUser(null);
-      } catch (err) {
-        if (err.response?.status === 422 || err.response?.status === 403) {
-          throw err;
-        }
-        onUsersChange(prev => prev.map(u => u.id === editingUser.id ? { ...u, ...payload } : u));
-        toast.success('Profile updated!');
-        setEditingUser(null);
-      }
+      // Errors are re-thrown so the form shows them; nothing is saved locally on failure.
+      const res = await axios.put(`/admin/team-members/${editingUser.id}`, payload);
+      const updated = res.data?.user;
+      if (!updated?.id) throw new Error('Unexpected server response.');
+      onUsersChange(prev => prev.map(u => u.id === editingUser.id ? { ...u, ...updated } : u));
+      toast.success(res.data?.message || 'Team member updated.');
+      setEditingUser(null);
     } else {
-      try {
-        const res = await axios.post('/admin/team-members', payload);
-        const created = res.data?.user || { id: Date.now(), ...payload, joined: new Date().toISOString().slice(0, 10) };
-        onUsersChange(prev => [created, ...prev]);
-        toast.success(`New ${form.role === 'therapist' ? 'Therapist' : 'Staff Coordinator'} registered!`);
-        setAddingUser(false);
-      } catch (err) {
-        if (err.response?.status === 422 || err.response?.status === 403) {
-          throw err;
-        }
-        onUsersChange(prev => [{ id: Date.now(), ...payload, joined: new Date().toISOString().slice(0, 10) }, ...prev]);
-        toast.success('New user created!');
-        setAddingUser(false);
-      }
+      const res = await axios.post('/admin/team-members', payload);
+      const created = res.data?.user;
+      if (!created?.id) throw new Error('Unexpected server response.');
+      onUsersChange(prev => [created, ...prev]);
+      toast.success(res.data?.message || `New ${form.role === 'therapist' ? 'Therapist' : 'Staff Coordinator'} registered!`);
+      setAddingUser(false);
     }
   };
 
@@ -1658,7 +1560,7 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
     },
     {
       id: 'password',
-      label: 'Generate Temp Password',
+      label: 'Reset Password',
       icon: KeyRound,
       onClick: () => handleCopyTempPassword(u),
     },
@@ -1679,7 +1581,6 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
           user={viewingUser}
           onClose={() => setViewingUser(null)}
           onEdit={u => { setViewingUser(null); setEditingUser(u); }}
-          onManageSchedule={id => onSelectTab && onSelectTab('schedules', id)}
           onManagePermissions={u => { setViewingUser(null); setManagingPermsUser(u); }}
           C={C}
         />
@@ -1903,7 +1804,7 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
               <caption className="sr-only">Team members: name, specialization, role, status, compensation, join date and actions</caption>
               <thead>
                 <tr style={{ background: C.tableHead }}>
-                  {['User', 'Specialization', 'Role', 'Status', 'Compensation', 'Authorization', 'Joined', 'Actions'].map(h => (
+                  {['User', 'Specialty / Position', 'Role', 'Status', 'Authorization', 'Joined', 'Actions'].map(h => (
                     <th key={h} scope="col" className="px-4 py-3.5 text-left text-[9px] font-black uppercase tracking-widest whitespace-nowrap" style={{ color: C.txtMuted }}>{h}</th>
                   ))}
                 </tr>
@@ -1936,15 +1837,6 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
                       <td className="px-4 py-3 text-xs font-medium max-w-[190px]" style={{ color: C.txtSec }}><span className="block truncate" title={u.specialty || '—'}>{u.specialty || '—'}</span></td>
                       <td className="px-4 py-3 whitespace-nowrap"><RolePill role={u.role} /></td>
                       <td className="px-4 py-3 whitespace-nowrap"><StatusDot status={u.status} /></td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        {u.role === 'therapist' ? (
-                          <span className="inline-flex items-center whitespace-nowrap text-[10px] font-black px-2.5 py-1 rounded-full tabular-nums" style={{ background: 'rgba(245,158,11,0.12)', color: '#d97706' }} title={`Commission rate ${u.commRate || 40} percent`}>
-                            {u.commRate || 40}% · Comm.
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center whitespace-nowrap text-[10px] font-bold px-2.5 py-1 rounded-full" style={{ background: C.pillBg, color: C.txtMuted }}>Salary</span>
-                        )}
-                      </td>
                       <td className="px-4 py-3 whitespace-nowrap" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                         <button
                           type="button"
@@ -2089,11 +1981,6 @@ function TabProfiles({ users, onUsersChange, onSelectTab }) {
                     <div className="flex items-center justify-between gap-2 pt-3" style={{ borderTop: `1px solid ${C.divider}` }}>
                       <span className="text-xs truncate min-w-0 flex-1" style={{ color: C.txtMuted }} title={u.specialty || '—'}>{u.specialty || '—'}</span>
                       <div className="flex items-center gap-1.5 flex-shrink-0">
-                        {u.role === 'therapist' && (
-                          <span className="whitespace-nowrap text-[9px] font-black px-2 py-1 rounded-full tabular-nums" style={{ background: 'rgba(245,158,11,0.12)', color: '#d97706' }} title={`${u.commRate || 40}% commission`}>
-                            {u.commRate || 40}%
-                          </span>
-                        )}
                         <RolePill role={u.role} />
                       </div>
                     </div>
@@ -2411,7 +2298,6 @@ function TabSchedules({ users, focusedMemberId }) {
     setSaving(true);
     setSaveError('');
     try {
-      await new Promise(r => setTimeout(r, 600));
       const snapshot = {};
       DAYS.forEach(d => { snapshot[d] = [...(schedules[selected]?.[d] || [])]; });
       const next = { ...(savedSnapshot || {}), [selected]: snapshot };
@@ -2420,7 +2306,7 @@ function TabSchedules({ users, focusedMemberId }) {
       setDirtyIds(prev => { const n = new Set(prev); n.delete(selected); return n; });
       setHistory(h => h.filter(e => e.memberId !== selected));
       setSaved(true);
-      if (!silent) toast.success(`Shift schedule saved for ${person.name}! (${totalHours}h across ${totalShifts} shifts)`);
+      if (!silent) toast.success(`Shift plan saved on this computer for ${person.name} (${totalHours}h across ${totalShifts} shifts).`);
       setTimeout(() => setSaved(false), 3000);
       return true;
     } catch {
@@ -2461,6 +2347,14 @@ function TabSchedules({ users, focusedMemberId }) {
 
   return (
     <div className="space-y-4">
+
+      <div role="note" className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-200">
+        <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+        <p>
+          This is a shift <strong>planner</strong>, saved on this computer only. It does not decide who can take bookings —
+          the days a therapist is on duty are set in the staff portal&apos;s <strong>Duty roster</strong> or by the therapist in their own calendar.
+        </p>
+      </div>
 
       {/* HEADER */}
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
@@ -3246,7 +3140,12 @@ function TabRBAC({ users = [], onUsersChange, onSelectTab }) {
         if (res.data?.team_members && res.data.team_members.length > 0) {
           setTeamMembers(res.data.team_members);
           if (onUsersChange) {
-            onUsersChange(res.data.team_members);
+            // Only refresh the permission fields of existing therapist/staff rows (admins are not team members).
+            const byId = new Map(res.data.team_members.map(m => [m.id, m]));
+            onUsersChange(prev => prev.map(u => {
+              const m = byId.get(u.id);
+              return m ? { ...u, has_custom_permissions: m.has_custom_permissions, custom_permissions: m.custom_permissions, effective_permissions: m.effective_permissions } : u;
+            }));
           }
         }
       })
@@ -3724,41 +3623,21 @@ export default function AdminUserMaintenance() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'profiles';
   const [focusedMemberId, setFocusedMemberId] = useState(null);
-  const [users, setUsers] = useState(MOCK_USERS);
+  const [users, setUsers] = useState([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState('');
 
-  useEffect(() => {
+  // Real accounts only — no sample data is ever shown in place of the server's list.
+  const loadUsers = useCallback(() => {
+    setUsersLoading(true);
+    setUsersError('');
     axios.get('/admin/team-members')
-      .then(res => {
-        if (res.data?.team_members && res.data.team_members.length > 0) {
-          setUsers(res.data.team_members);
-        } else {
-          // Fallback if no database team members yet
-          axios.get('/admin/therapists').then(tRes => {
-            if (tRes.data?.therapists?.length) {
-              const apiTherapists = tRes.data.therapists.map(t => ({
-                id: t.id, name: t.name, email: t.email, phone: t.phone || '',
-                role: 'therapist', specialty: t.specialty || 'General Wellness & Spa',
-                status: 'active', joined: '2025-01-15', commRate: 40,
-              }));
-              setUsers(prev => [...apiTherapists, ...prev.filter(u => u.role !== 'therapist')]);
-            }
-          }).catch(() => { });
-        }
-      })
-      .catch(() => {
-        axios.get('/admin/therapists')
-          .then(res => {
-            if (res.data?.therapists?.length) {
-              const apiTherapists = res.data.therapists.map(t => ({
-                id: t.id, name: t.name, email: t.email, phone: t.phone || '',
-                role: 'therapist', specialty: t.specialty || 'General Wellness & Spa',
-                status: 'active', joined: '2025-01-15', commRate: 40,
-              }));
-              setUsers(prev => [...apiTherapists, ...prev.filter(u => u.role !== 'therapist')]);
-            }
-          }).catch(() => { });
-      });
+      .then(res => setUsers(Array.isArray(res.data?.team_members) ? res.data.team_members : []))
+      .catch(err => setUsersError(err.response?.data?.message || 'Could not load the team list. Check your connection and try again.'))
+      .finally(() => setUsersLoading(false));
   }, []);
+
+  useEffect(() => { loadUsers(); }, [loadUsers]);
 
   const handleNavigateTab = (tabName, memberId) => {
     if (memberId) setFocusedMemberId(memberId);
@@ -3773,6 +3652,16 @@ export default function AdminUserMaintenance() {
         select option { background: #111827 !important; color: #f0f6ff !important; }
         @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
       `}</style>
+      {usersError && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-700 dark:text-red-300">
+          <span>{usersError}</span>
+          <button type="button" onClick={loadUsers} className="rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700">Retry</button>
+        </div>
+      )}
+      {usersLoading && (
+        <p className="mb-4 text-sm font-semibold text-slate-500 dark:text-slate-400" aria-live="polite">Loading team members…</p>
+      )}
+      {!usersLoading && (
       <AnimatePresence mode="wait">
         {activeTab === 'profiles' && (
           <motion.div key="profiles" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.16 }}>
@@ -3790,6 +3679,7 @@ export default function AdminUserMaintenance() {
           </motion.div>
         )}
       </AnimatePresence>
+      )}
     </AdminLayout>
   );
 }

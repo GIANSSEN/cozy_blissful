@@ -2,30 +2,32 @@
 
 namespace App\Http\Controllers\API;
 
+use App\Http\Controllers\Concerns\HandlesBookingGroups;
 use App\Http\Controllers\Controller;
+use App\Support\SessionWindow;
+use App\Support\UploadedImage;
+use Illuminate\Support\Collection;
 use App\Models\Appointment;
 use App\Models\Notification;
 use App\Models\Service;
 use App\Models\User;
 use App\Models\TherapistAvailability;
 use App\Models\AuditLog;
-use App\Traits\ValidatesBookingCapacity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
-use App\Mail\BookingApprovedMail;
-use App\Support\BookingGroup;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 class AdminController extends Controller
 {
-    use ValidatesBookingCapacity;
+    use HandlesBookingGroups;
 
     /**
      * Display the Admin Dashboard metrics and stats.
@@ -180,7 +182,7 @@ class AdminController extends Controller
         $avgTicket = $paidCount > 0 ? ($totalRevenue / $paidCount) : 0.0;
 
         // Get user counts in parallel
-        $activeTherapists = User::role('therapist')->count();
+        $activeTherapists = User::role('therapist')->active()->count();
         $registeredClients = User::role('client')->count();
 
         return [
@@ -671,502 +673,593 @@ class AdminController extends Controller
         ]);
     }
 
+    // ── BOOKING ACTIONS ──────────────────────────────────────────────────────
+    // Every action works on the WHOLE booking (all rows of a multi-service
+    // checkout share one booking_group_id and one start time). Any row id of the
+    // booking may be passed; the whole group moves together inside one locked
+    // transaction, so a booking can never end up half-cancelled or split in time.
+    // Repeating an action that has already happened is answered with 200, so the
+    // admin UI may safely send one request per treatment.
+
+    private const PAY_METHODS = [
+        'cash' => 'cash', 'counter' => 'cash', 'walkin' => 'cash', 'walk-in' => 'cash', 'cod' => 'cash',
+        'gcash' => 'gcash', 'g-cash' => 'gcash',
+        'maya' => 'maya', 'paymaya' => 'maya',
+        'qrph' => 'qrph', 'qr_ph' => 'qrph', 'qr' => 'qrph', 'qrcode' => 'qrph',
+        'online' => 'online', 'card' => 'online', 'paymongo' => 'online',
+    ];
+
+    private const PAY_LABELS = ['cash' => 'Cash', 'gcash' => 'GCash', 'maya' => 'Maya', 'qrph' => 'QR Ph', 'online' => 'Online payment'];
+
     /**
-     * Assign therapist to appointment.
+     * Assign (or unassign) the therapist of a booking. Pending bookings are
+     * confirmed by assigning. Admin may override an off-duty day or a time
+     * clash by resending with force_assign: true (logged as an override).
      */
     public function assignTherapist(Request $request, $id)
     {
         $request->validate([
-            'therapist_id' => 'nullable|exists:users,id',
+            'therapist_id' => 'nullable|integer',
             'force_assign' => 'sometimes|boolean',
-            'force' => 'sometimes|boolean',
+            'force'        => 'sometimes|boolean',
         ]);
 
-        $appt = Appointment::findOrFail($id);
-        $oldStatus = $appt->status;
-
-        // ── Admin authority: mandatory / forced assignment override. ──
-        // Normal path blocks double-booking. When the admin explicitly
-        // confirms (force_assign=true), we allow assigning the specialist
-        // even if already booked in that window OR not on the day's
-        // availability roster — logged as an override in audit trail.
         $force = $request->boolean('force_assign') || $request->boolean('force');
-        $forcedOverride = false;
-
+        $therapist = null;
         if ($request->filled('therapist_id')) {
-            $appt->loadMissing('service');
-            $slotDuration = $appt->service ? max(15, (int) $appt->service->duration) : 60;
-            if ($this->therapistHasConflict((int) $request->therapist_id, $appt->datetime, $slotDuration, (int) $appt->id)) {
-                if (!$force) {
-                    return response()->json([
-                        'message' => 'This specialist already has a booking during this time window. As admin you may force-assign anyway — resend with force_assign: true to confirm the override.',
-                        'errors' => ['therapist_id' => ['Specialist is engaged during the requested window.']],
-                        'conflict' => true,
-                        'can_force' => true,
-                    ], 422);
-                }
-                $forcedOverride = true;
+            $therapist = User::find((int) $request->therapist_id);
+            if (! $therapist || ! $therapist->hasRole('therapist')) {
+                return $this->fail('That person is not a therapist.', 'therapist_id');
+            }
+            if (($therapist->status ?? 'active') !== 'active') {
+                return $this->fail("{$therapist->name}'s account is inactive. Activate it in User Management first.", 'therapist_id');
             }
         }
 
-        $appt->therapist_id = $request->therapist_id;
+        $result = DB::transaction(function () use ($id, $therapist, $force) {
+            $rows = $this->lockedBooking($id);
+            if (! $rows) {
+                return ['code' => 404, 'message' => 'Booking not found.'];
+            }
 
-        // If therapist is assigned and status was Pending, auto-confirm the booking
-        if ($request->therapist_id && $appt->status === 'Pending') {
-            $appt->status = 'Confirmed';
-        }
+            $status = SessionWindow::status($rows);
+            if (! in_array($status, ['Pending', 'Confirmed'], true)) {
+                return ['code' => 422, 'message' => "This booking is {$status}, so its therapist can no longer be changed."];
+            }
 
-        if ($forcedOverride) {
-            $overrideNote = 'Admin override: forced assignment despite overlap / off-schedule by ' . (auth()->user()?->name ?? 'System Admin');
-            $appt->notes = $appt->notes ? $appt->notes . ' | ' . $overrideNote : $overrideNote;
-        }
+            $live    = $rows->reject(fn ($a) => $a->status === 'Cancelled');
+            $current = $live->pluck('therapist_id')->filter()->unique();
 
-        $appt->save();
+            // Nothing to do — already this therapist (e.g. a second request for a sibling row).
+            if ($therapist && $current->count() === 1 && (int) $current->first() === $therapist->id && $status === 'Confirmed') {
+                return ['code' => 200, 'rows' => $rows, 'noop' => true, 'was_pending' => false, 'forced' => false, 'previous' => $therapist->id];
+            }
+            if (! $therapist && $current->isEmpty()) {
+                return ['code' => 200, 'rows' => $rows, 'noop' => true, 'was_pending' => false, 'forced' => false, 'previous' => null];
+            }
 
-        // Confirm sibling rows from the same multi-service checkout together.
-        if ($appt->status === 'Confirmed') {
-            BookingGroup::confirmGroup($appt, $appt->therapist_id ? (int) $appt->therapist_id : null);
-        }
+            $forced = false;
+            if ($therapist) {
+                $start = SessionWindow::start($rows);
+                $end   = SessionWindow::end($rows);
+                if ($end->lte(now())) {
+                    return ['code' => 422, 'message' => 'This booking’s time has already passed. Reschedule it first.'];
+                }
 
-        $appt->load(['client', 'therapist', 'service']);
-
-        if ($oldStatus !== 'Confirmed' && $appt->status === 'Confirmed') {
-            // ONE consolidated email per booking group — never per service.
-            if ($appt->client && $appt->client->email && ! BookingGroup::alreadyMailed($appt)) {
-                try {
-                    Mail::to($appt->client->email)->queue(new BookingApprovedMail(BookingGroup::for($appt)));
-                    BookingGroup::markMailed($appt);
-                } catch (\Exception $e) {
-                    Log::error('Failed to send booking approved email: ' . $e->getMessage());
+                $problems = [];
+                $onDuty = TherapistAvailability::query()->where('therapist_id', $therapist->id)->whereDate('date', '=', $start->toDateString())->exists();
+                if (! $onDuty) {
+                    $problems[] = "{$therapist->name} isn't on duty on " . $start->format('D, M j') . '.';
+                }
+                $clash = SessionWindow::therapistConflict($therapist->id, $start, $end, $rows->pluck('id')->all());
+                if ($clash) {
+                    $problems[] = "{$therapist->name} is busy " . SessionWindow::start($clash)->format('g:i') . '–'
+                        . SessionWindow::end($clash)->format('g:i A') . ' with ' . ($clash->first()->client->name ?? 'another client') . '.';
+                }
+                if ($problems) {
+                    if (! $force) {
+                        return ['code' => 422, 'conflict' => true, 'field' => 'therapist_id',
+                            'message' => implode(' ', $problems) . ' As admin you can still assign them (override) — confirm to continue.'];
+                    }
+                    $forced = true;
                 }
             }
-            // Create notification
+
+            $wasPending = $live->contains('status', 'Pending');
+            $actor = auth()->user()->name ?? 'Admin';
+            foreach ($live as $row) {
+                $row->therapist_id = $therapist?->id;
+                if ($therapist && $row->status === 'Pending') {
+                    $row->status = 'Confirmed';
+                }
+                if ($forced) {
+                    $row->notes = self::withInternalNote($row->notes, "Admin override by {$actor}: assigned {$therapist->name} despite: " . implode(' ', $problems ?? []));
+                }
+                $row->save();
+            }
+
+            return ['code' => 200, 'rows' => $rows, 'noop' => false, 'was_pending' => $wasPending && (bool) $therapist,
+                'forced' => $forced, 'previous' => $current->first()];
+        });
+
+        if ($result['code'] !== 200) {
+            return $this->fail($result['message'], $result['field'] ?? null, $result['code'],
+                ! empty($result['conflict']) ? ['conflict' => true, 'can_force' => true] : []);
+        }
+
+        $rows  = $this->fresh($result['rows']);
+        $first = $rows->first();
+        $ref   = $this->ref($first);
+
+        if (! $result['noop']) {
+            $name = $therapist?->name;
             Notification::create([
-                'type' => 'confirmed',
-                'title' => 'Booking Confirmed',
-                'description' => ($appt->client->name ?? 'Client') . ' — ' . ($appt->service->name ?? 'Service'),
-                'appointment_id' => $appt->id,
+                'type'           => $result['was_pending'] ? 'confirmed' : 'therapist_assigned',
+                'title'          => $result['was_pending'] ? 'Booking Confirmed' : ($name ? 'Therapist Changed' : 'Therapist Removed'),
+                'description'    => "{$ref} · " . ($first->client->name ?? 'Client') . ($name ? " → {$name}" : ' — no therapist assigned'),
+                'appointment_id' => $first->id,
             ]);
+            AuditLog::log('update', 'Appointment',
+                ($result['forced'] ? '[ADMIN OVERRIDE] ' : '')
+                . ($name ? ($result['was_pending'] ? 'Confirmed' : 'Reassigned') . " booking {$ref} to {$name}" : "Removed the therapist from booking {$ref}"),
+                $this->adminAudit([
+                    'appointment_ids'       => $rows->pluck('id')->all(),
+                    'therapist_id'          => $therapist?->id,
+                    'previous_therapist_id' => $result['previous'],
+                    'forced_override'       => $result['forced'],
+                ], $result['forced'] ? 'warning' : 'info'));
+
+            if ($result['was_pending']) {
+                $this->mailApproved($rows);
+            }
+            $this->clearDashboardCache();
         }
-
-        $actor = auth()->user()?->name ?? 'System Admin';
-        $actorRole = auth()->user()?->roles?->first()?->name ?? 'admin';
-
-        AuditLog::log('update', 'Appointment', ($forcedOverride ? "[ADMIN OVERRIDE] Force-assigned therapist '" : "Assigned therapist '") . ($appt->therapist?->name ?? 'Therapist') . "' to booking #{$appt->id}" . ($forcedOverride ? ' despite conflict/off-schedule' : ''), [
-            'actor' => $actor,
-            'actor_role' => $actorRole,
-            'module' => 'Bookings',
-            'severity' => 'warning',
-            'metadata' => [
-                'appointment_id' => $appt->id,
-                'therapist_id' => $appt->therapist_id,
-                'status' => $appt->status,
-                'forced_override' => $forcedOverride,
-            ]
-        ]);
-
-        $this->clearDashboardCache();
 
         return response()->json([
-            'message' => $forcedOverride ? 'Therapist force-assigned by admin (override logged).' : 'Therapist assigned successfully',
-            'forced_override' => $forcedOverride,
-            'appointment' => [
-                'id' => $appt->id,
-                'client_name' => $appt->client ? $appt->client->name : 'Client',
-                'therapist_name' => $appt->therapist ? $appt->therapist->name : 'Unassigned',
-                'therapist_id' => $appt->therapist_id,
-                'service' => $appt->service ? $appt->service->name : 'Massage Service',
-                'datetime' => $appt->datetime->format('Y-m-d H:i:s'),
-                'status' => $appt->status,
-                'notes' => $appt->notes ?? '',
-            ]
+            'message'         => $result['forced'] ? "Override saved — {$therapist->name} assigned to {$ref}."
+                : ($therapist ? "Booking {$ref} is now with {$therapist->name}." : "Therapist removed from {$ref}."),
+            'forced_override' => $result['forced'],
+            'appointment'     => $this->adminBookingPayload($rows),
         ]);
     }
 
     /**
-     * Update appointment status.
+     * Change a booking's status. Completing a booking is done by settling its
+     * payment (settle-payment), never here.
      */
     public function updateStatus(Request $request, $id)
     {
         $request->validate([
-            'status' => 'required|in:Pending,Confirmed,In Progress,Completed by Therapist,Completed,Cancelled',
-            'reason' => 'nullable|string',
+            'status' => 'required|string|in:Pending,Confirmed,In Progress,Completed by Therapist,Completed,Cancelled',
+            'reason' => 'required_if:status,Cancelled|nullable|string|min:5|max:300',
+        ], [
+            'reason.required_if' => 'Please give the reason for cancelling — the client will see it.',
+            'reason.min'         => 'Please write a short reason (at least 5 characters).',
+            'reason.max'         => 'The reason can be at most 300 characters.',
         ]);
 
-        $appt = Appointment::findOrFail($id);
-        $oldStatus = $appt->status;
-        $newStatus = $request->status;
+        $target = $request->status;
+        if ($target === 'Completed') {
+            return $this->fail('To complete a booking, use “Verify & settle” so the payment is recorded.', 'status');
+        }
+        $reason = trim(strip_tags((string) $request->reason));
 
-        // ── State-machine guard: enforce valid transitions ──────────────────
-        // Admin-allowed transitions map: fromStatus => [allowedToStatuses]
-        // NOTE: In Progress sessions belong to the therapist — admin cannot
-        // cancel or force-complete them. Only the therapist marks the session
-        // done (In Progress → Completed by Therapist), then admin verifies.
-        $allowedTransitions = [
-            'Pending' => ['Confirmed', 'Cancelled'],
-            'Confirmed' => ['In Progress', 'Cancelled', 'Pending'],
-            'In Progress' => ['Completed by Therapist'],
-            'Completed by Therapist' => ['Completed'],
-            'Completed' => [],  // terminal state
-            'Cancelled' => [],  // terminal state
+        // from-status => allowed targets (admin)
+        $allowed = [
+            'Pending'                => ['Confirmed', 'Cancelled'],
+            'Confirmed'              => ['Pending', 'In Progress', 'Cancelled'],
+            'In Progress'            => ['Completed by Therapist'],
+            'Completed by Therapist' => [],
+            'Completed'              => [],
+            'Cancelled'              => [],
         ];
 
-        $allowed = $allowedTransitions[$oldStatus] ?? [];
-        if (!in_array($newStatus, $allowed)) {
-            return response()->json([
-                'message' => "Invalid status transition from '{$oldStatus}' to '{$newStatus}'. " .
-                    "Allowed transitions from '{$oldStatus}': " . (count($allowed) ? implode(', ', $allowed) : 'none (terminal state)') . '.',
-                'current_status' => $oldStatus,
-            ], 422);
-        }
+        $result = DB::transaction(function () use ($id, $target, $reason, $allowed) {
+            $rows = $this->lockedBooking($id);
+            if (! $rows) {
+                return ['code' => 404, 'message' => 'Booking not found.'];
+            }
+            $status = SessionWindow::status($rows);
+            if ($status === $target) {
+                return ['code' => 200, 'rows' => $rows, 'noop' => true, 'old' => $status];
+            }
+            if (! in_array($target, $allowed[$status] ?? [], true)) {
+                return ['code' => 422, 'message' => match (true) {
+                    $status === 'Cancelled'              => 'This booking is already cancelled.',
+                    $status === 'Completed'              => 'This booking is already completed.',
+                    $status === 'Completed by Therapist' => 'The treatment is done — use “Verify & settle” to complete it.',
+                    $status === 'In Progress' && $target === 'Cancelled' => 'This treatment is in progress and can’t be cancelled.',
+                    default => "A booking that is {$status} can't be changed to {$target}.",
+                }, 'old' => $status];
+            }
 
-        $appt->status = $newStatus;
+            $live = $rows->reject(fn ($a) => $a->status === 'Cancelled');
 
-        if ($request->filled('reason')) {
-            $reasonText = 'Rejection Reason: ' . trim($request->reason);
-            $appt->notes = $appt->notes ? $appt->notes . ' | ' . $reasonText : $reasonText;
-        }
-
-        $appt->save();
-
-        $appt->load(['client', 'therapist', 'service']);
-
-        if ($oldStatus !== 'Confirmed' && $appt->status === 'Confirmed') {
-            // ONE consolidated email per booking group — never per service.
-            if ($appt->client && $appt->client->email && ! BookingGroup::alreadyMailed($appt)) {
-                try {
-                    Mail::to($appt->client->email)->queue(new BookingApprovedMail(BookingGroup::for($appt)));
-                    BookingGroup::markMailed($appt);
-                } catch (\Exception $e) {
-                    Log::error('Failed to send booking approved email in updateStatus: ' . $e->getMessage());
+            if ($target === 'In Progress') {
+                if ($live->contains(fn ($a) => ! $a->therapist_id)) {
+                    return ['code' => 422, 'message' => 'Assign a therapist before starting the treatment.'];
+                }
+                if (SessionWindow::start($rows)->gt(now()->addMinutes(60))) {
+                    return ['code' => 422, 'message' => 'A treatment can be started at most 60 minutes before its time.'];
                 }
             }
-            Notification::create([
-                'type' => 'confirmed',
-                'title' => 'Booking Confirmed',
-                'description' => ($appt->client->name ?? 'Client') . ' — ' . ($appt->service->name ?? 'Service'),
-                'appointment_id' => $appt->id,
-            ]);
-        }
 
-        if ($oldStatus !== 'In Progress' && $appt->status === 'In Progress') {
-            Notification::create([
-                'type' => 'in_progress',
-                'title' => 'Session In Progress',
-                'description' => ($appt->client->name ?? 'Client') . ' — ' . ($appt->service->name ?? 'Service'),
-                'appointment_id' => $appt->id,
-            ]);
-        }
-
-        if ($appt->status === 'Completed by Therapist') {
-            Notification::create([
-                'type' => 'completed_by_therapist',
-                'title' => 'Session Awaiting Admin Confirmation',
-                'description' => ($appt->therapist?->name ?? 'Therapist') . ' completed session #' . $appt->id . ' for ' . ($appt->client->name ?? 'Client') . '. Ready to verify.',
-                'appointment_id' => $appt->id,
-            ]);
-        }
-
-        if ($oldStatus !== 'Completed' && $appt->status === 'Completed') {
-            // Auto-mark cash payment as paid if not already marked
-            if ($appt->payment_status !== 'paid') {
-                $appt->payment_status = 'paid';
-                $appt->payment_method = $request->payment_method ?? 'cash';
-                $appt->amount_paid = $request->amount_paid ?? ($appt->service ? (float) $appt->service->price : 0.00);
-                $appt->paid_at = now();
-                $appt->save();
+            $paid = collect();
+            $sessions = [];
+            foreach ($live as $row) {
+                if ($target === 'Cancelled') {
+                    if ($row->payment_status === 'paid') {
+                        $paid->push($row);
+                    }
+                    if ($row->payment_status === 'awaiting_payment' && $row->paymongo_session_id) {
+                        $sessions[] = $row->paymongo_session_id;
+                        $row->payment_status = 'unpaid';
+                        $row->checkout_started_at = null;
+                    }
+                } elseif ($target === 'Completed by Therapist' && $row->status === 'Completed') {
+                    continue;
+                }
+                $row->status = $target;
+                $row->save();
             }
 
-            Notification::create([
-                'type' => 'completed',
-                'title' => 'Session Verified & Completed',
-                'description' => 'Admin confirmed completion and cash settlement of ' . ($appt->client->name ?? 'Client') . ' (' . ($appt->service->name ?? 'Service') . ') by ' . ($appt->therapist?->name ?? 'Therapist') . '. Moved to History.',
-                'appointment_id' => $appt->id,
-            ]);
+            if ($target === 'Cancelled') {
+                $refund = (float) $paid->sum('amount_paid');
+                $note = 'Cancelled by the salon: ' . $reason
+                    . ($refund > 0 ? ' — ₱' . number_format($refund, 2) . ' was paid online and must be refunded.' : '');
+                foreach ($live as $row) {
+                    $row->notes = self::withVisibleNote($row->notes, $note);
+                    $row->save();
+                }
+
+                return ['code' => 200, 'rows' => $rows, 'noop' => false, 'old' => $status, 'refund' => $refund, 'sessions' => array_unique($sessions)];
+            }
+
+            return ['code' => 200, 'rows' => $rows, 'noop' => false, 'old' => $status];
+        });
+
+        if ($result['code'] !== 200) {
+            return $this->fail($result['message'], 'status', $result['code'], isset($result['old']) ? ['current_status' => $result['old']] : []);
         }
 
-        if ($oldStatus !== 'Cancelled' && $appt->status === 'Cancelled') {
+        $rows  = $this->fresh($result['rows']);
+        $first = $rows->first();
+        $ref   = $this->ref($first);
+        $refund = (float) ($result['refund'] ?? 0);
+
+        if (! $result['noop']) {
+            if ($target === 'Cancelled' && ! empty($result['sessions'])) {
+                $paymongo = app(\App\Services\PayMongoClient::class);
+                foreach ($result['sessions'] as $sessionId) {
+                    $paymongo->expireSession($sessionId);
+                }
+            }
+            if ($target === 'Confirmed') {
+                $this->mailApproved($rows);
+            }
+
+            [$type, $title] = match ($target) {
+                'Confirmed'              => ['confirmed', 'Booking Confirmed'],
+                'In Progress'            => ['in_progress', 'Session In Progress'],
+                'Completed by Therapist' => ['completed_by_therapist', 'Session Awaiting Admin Confirmation'],
+                'Cancelled'              => ['cancelled', 'Booking Cancelled'],
+                default                  => ['status', 'Booking Updated'],
+            };
             Notification::create([
-                'type' => 'cancelled',
-                'title' => 'Booking Cancelled',
-                'description' => ($appt->client->name ?? 'Client') . ' — ' . ($appt->service->name ?? 'Service'),
-                'appointment_id' => $appt->id,
+                'type'           => $type,
+                'title'          => $title,
+                'description'    => "{$ref} · " . ($first->client->name ?? 'Client') . ($target === 'Cancelled' ? " — {$reason}" : ''),
+                'appointment_id' => $first->id,
             ]);
+            AuditLog::log('update', 'Appointment', "Admin changed booking {$ref} from {$result['old']} to {$target}" . ($reason !== '' ? ": {$reason}" : ''),
+                $this->adminAudit([
+                    'appointment_ids' => $rows->pluck('id')->all(),
+                    'old_status'      => $result['old'],
+                    'new_status'      => $target,
+                    'reason'          => $reason ?: null,
+                    'refund_due'      => $refund ?: null,
+                ], $target === 'Cancelled' ? 'warning' : 'info'));
+            $this->clearDashboardCache();
         }
-
-        AuditLog::log('update', 'Appointment', "Admin updated status of booking #{$appt->id} from {$oldStatus} to {$appt->status}", [
-            'actor' => auth()->user()?->name ?? 'System Admin',
-            'actor_role' => 'admin',
-            'module' => 'Bookings',
-            'severity' => 'info',
-            'metadata' => [
-                'appointment_id' => $appt->id,
-                'old_status' => $oldStatus,
-                'new_status' => $appt->status,
-                'reason' => $request->reason ?? null
-            ]
-        ]);
-
-        $this->clearDashboardCache();
 
         return response()->json([
-            'message' => 'Appointment status updated to ' . $appt->status,
-            'appointment' => [
-                'id' => $appt->id,
-                'client_name' => $appt->client ? $appt->client->name : 'Client',
-                'therapist_name' => $appt->therapist ? $appt->therapist->name : 'Unassigned',
-                'therapist_id' => $appt->therapist_id,
-                'service' => $appt->service ? $appt->service->name : 'Massage Service',
-                'datetime' => $appt->datetime->format('Y-m-d H:i:s'),
-                'status' => $appt->status,
-                'notes' => $appt->notes ?? '',
-                'payment_status' => $appt->payment_status,
-                'payment_method' => $appt->payment_method ?? 'cash',
-                'amount_paid' => $appt->amount_paid ? (float) $appt->amount_paid : null,
-                'paid_at' => $appt->paid_at ? $appt->paid_at->format('Y-m-d H:i:s') : null,
-            ]
+            'message'     => $result['noop'] ? "Booking {$ref} is already {$target}."
+                : "Booking {$ref} is now {$target}." . ($refund > 0 ? ' It was paid online — please refund ₱' . number_format($refund, 2) . ' to the client.' : ''),
+            'refund_due'  => $refund,
+            'appointment' => $this->adminBookingPayload($rows),
         ]);
     }
 
     /**
-     * Verify + confirm settlement after treatment session is completed.
-     * No cash-tender/change math — admin confirms the service was rendered
-     * and records the actual payment channel (cash walk-in / GCash / Maya / QR Ph).
+     * Verify a finished treatment and record its payment. The amount is
+     * computed on the server from the service prices of the unpaid treatments.
      */
     public function settleCashPayment(Request $request, $id)
     {
         $request->validate([
-            'amount_paid' => 'required|numeric|min:0',
             'payment_method' => 'sometimes|nullable|string|max:30',
-            'cash_tendered' => 'nullable|numeric|min:0',
-            'change' => 'nullable|numeric|min:0',
-            'notes' => 'nullable|string|max:500',
+            'amount_paid'    => 'nullable|numeric|min:0|max:1000000',
+            'reference_no'   => ['nullable', 'string', 'min:4', 'max:40', 'regex:/^[A-Za-z0-9\- ]+$/'],
+            'notes'          => 'nullable|string|max:500',
+        ], [
+            'reference_no.regex' => 'The reference number can only contain letters, numbers and dashes.',
         ]);
 
-        $appt = Appointment::with(['client', 'service', 'therapist'])->findOrFail($id);
+        $result = DB::transaction(function () use ($id, $request) {
+            $rows = $this->lockedBooking($id);
+            if (! $rows) {
+                return ['code' => 404, 'message' => 'Booking not found.'];
+            }
 
-        // ── Guard: settlement only after the therapist concludes treatment ──
-        // Admin Verify & Complete lives in the Therapist Done tab. In Progress
-        // sessions cannot be settled — only the therapist marks them done.
-        $settleableStatuses = ['Completed by Therapist'];
-        if (!in_array($appt->status, $settleableStatuses)) {
-            return response()->json([
-                'message' => "Cannot settle payment for a booking with status '{$appt->status}'. " .
-                    'Settlement is only allowed for: ' . implode(', ', $settleableStatuses) . '.',
-                'current_status' => $appt->status,
-            ], 422);
+            $status = SessionWindow::status($rows);
+            if ($status === 'Completed') {
+                return ['code' => 200, 'rows' => $rows, 'noop' => true, 'due' => 0.0, 'method' => null, 'old' => $status];
+            }
+            if ($status !== 'Completed by Therapist') {
+                return ['code' => 422, 'old' => $status, 'message' => match ($status) {
+                    'In Progress' => 'The therapist hasn’t finished this treatment yet.',
+                    'Cancelled'   => 'This booking was cancelled.',
+                    default       => 'You can settle a booking once the therapist has finished the treatment.',
+                }];
+            }
+
+            $live = $rows->reject(fn ($a) => $a->status === 'Cancelled');
+            $raw  = strtolower(trim((string) ($request->payment_method ?: ($live->first()->payment_method ?? 'cash'))));
+            $method = self::PAY_METHODS[$raw] ?? null;
+            if (! $method) {
+                return ['code' => 422, 'field' => 'payment_method', 'message' => 'Choose a payment method: Cash, GCash, Maya or QR Ph.'];
+            }
+
+            $unpaid = $live->where('payment_status', '!=', 'paid');
+            $due    = round((float) $unpaid->sum(fn ($a) => (float) ($a->service->price ?? 0)), 2);
+            if ($due > 0 && $request->filled('amount_paid') && round((float) $request->amount_paid, 2) < $due) {
+                return ['code' => 422, 'field' => 'amount_paid', 'message' => 'The amount (₱' . number_format((float) $request->amount_paid, 2)
+                    . ') is less than what is still due (₱' . number_format($due, 2) . ').'];
+            }
+
+            $now = now();
+            $receipt = $due > 0
+                ? 'Paid at counter: ' . self::PAY_LABELS[$method] . ' ₱' . number_format($due, 2)
+                    . ($request->filled('reference_no') ? ' (ref ' . trim($request->reference_no) . ')' : '')
+                : null;
+            $extra = trim(strip_tags((string) $request->notes));
+
+            foreach ($live as $row) {
+                if ($row->payment_status !== 'paid') {
+                    $row->payment_status = 'paid';
+                    $row->payment_method = $method;
+                    $row->amount_paid    = (float) ($row->service->price ?? 0);
+                    $row->paid_at        = $now;
+                    $row->checkout_started_at = null;
+                }
+                $row->status = 'Completed';
+                foreach (array_filter([$receipt, $extra]) as $line) {
+                    $row->notes = self::withInternalNote($row->notes, $line);
+                }
+                $row->save();
+            }
+
+            return ['code' => 200, 'rows' => $rows, 'noop' => false, 'due' => $due, 'method' => $method, 'old' => $status];
+        });
+
+        if ($result['code'] !== 200) {
+            return $this->fail($result['message'], $result['field'] ?? null, $result['code'], isset($result['old']) ? ['current_status' => $result['old']] : []);
         }
 
-        // ── Keep the channel the client chose at booking; never re-asked ──
-        // Falls back to the booking's own payment_method when omitted.
-        $rawMethod = strtolower(trim((string) ($request->payment_method ?? $appt->payment_method ?? 'cash')));
-        $methodMap = [
-            'cash' => 'cash', 'counter' => 'cash', 'walkin' => 'cash', 'walk-in' => 'cash', 'cod' => 'cash',
-            'gcash' => 'gcash', 'g-cash' => 'gcash',
-            'maya' => 'maya', 'paymaya' => 'maya',
-            'qrph' => 'qrph', 'qr_ph' => 'qrph', 'qr' => 'qrph', 'qrcode' => 'qrph',
-            'online' => 'online', 'card' => 'online', 'paymongo' => 'online',
-        ];
-        $method = $methodMap[$rawMethod] ?? null;
-        if (!$method) {
-            return response()->json([
-                'message' => 'Invalid payment method. Choose one of: cash, gcash, maya, qrph.',
-                'errors' => ['payment_method' => ['Invalid payment channel.']],
-            ], 422);
+        $rows  = $this->fresh($result['rows']);
+        $first = $rows->first();
+        $ref   = $this->ref($first);
+        $due   = $result['due'];
+
+        if (! $result['noop']) {
+            $label = self::PAY_LABELS[$result['method']];
+            Notification::create([
+                'type'           => 'completed',
+                'title'          => 'Payment Verified & Session Finalized',
+                'description'    => "{$ref} · " . ($first->client->name ?? 'Client') . ($due > 0 ? ' paid ₱' . number_format($due, 2) . " by {$label}" : ' (already paid online)'),
+                'appointment_id' => $first->id,
+            ]);
+            AuditLog::log('update', 'Appointment', "Admin settled booking {$ref}" . ($due > 0 ? ": {$label} ₱" . number_format($due, 2) : ' (prepaid online)'),
+                $this->adminAudit([
+                    'appointment_ids' => $rows->pluck('id')->all(),
+                    'amount'          => $due,
+                    'method'          => $result['method'],
+                    'reference_no'    => $request->reference_no,
+                ], 'info', 'Payments'));
+            $this->clearDashboardCache();
         }
-
-        $methodLabels = [
-            'cash' => 'Cash (Walk-in / Counter)',
-            'gcash' => 'GCash',
-            'maya' => 'Maya',
-            'qrph' => 'QR Ph',
-            'online' => 'Online Payment',
-        ];
-        $methodLabel = $methodLabels[$method] ?? $method;
-
-        $oldStatus = $appt->status;
-        $appt->payment_status = 'paid';
-        $appt->payment_method = $method;
-        $appt->amount_paid = (float) $request->amount_paid;
-        $appt->paid_at = now();
-        $appt->status = 'Completed';
-
-        if ($request->filled('notes')) {
-            $appt->notes = $appt->notes ? $appt->notes . ' | ' . trim($request->notes) : trim($request->notes);
-        }
-
-        $appt->save();
-
-        Notification::create([
-            'type' => 'completed',
-            'title' => 'Payment Verified & Session Finalized',
-            'description' => $methodLabel . ' payment of ₱' . number_format($request->amount_paid, 2) . ' verified for ' . ($appt->client?->name ?? 'Client') . ' (' . ($appt->service?->name ?? 'Service') . ').',
-            'appointment_id' => $appt->id,
-        ]);
-
-        AuditLog::log('update', 'Appointment', "Admin verified {$methodLabel} payment of ₱" . number_format($request->amount_paid, 2) . " for booking #{$appt->id}", [
-            'actor' => auth()->user()?->name ?? 'System Admin',
-            'actor_role' => 'admin',
-            'module' => 'Payments',
-            'severity' => 'info',
-            'metadata' => [
-                'appointment_id' => $appt->id,
-                'amount_paid' => (float) $appt->amount_paid,
-                'old_status' => $oldStatus,
-                'new_status' => 'Completed',
-                'payment_status' => 'paid',
-                'payment_method' => $method,
-            ]
-        ]);
-
-        $this->clearDashboardCache();
 
         return response()->json([
-            'message' => 'Session verified — payment recorded and appointment marked Completed!',
-            'appointment' => [
-                'id' => $appt->id,
-                'client_name' => $appt->client ? $appt->client->name : 'Client',
-                'service' => $appt->service ? $appt->service->name : 'Massage Service',
-                'datetime' => $appt->datetime->format('Y-m-d H:i:s'),
-                'status' => $appt->status,
-                'payment_status' => $appt->payment_status,
-                'payment_method' => $appt->payment_method,
-                'amount_paid' => (float) $appt->amount_paid,
-                'paid_at' => $appt->paid_at->format('Y-m-d H:i:s'),
-            ]
+            'message'     => $result['noop'] ? "Booking {$ref} is already completed."
+                : ($due > 0 ? 'Payment of ₱' . number_format($due, 2) . " recorded. Booking {$ref} is complete." : "Booking {$ref} is complete (already paid online)."),
+            'amount_due'  => $due,
+            'appointment' => $this->adminBookingPayload($rows),
         ]);
     }
 
     /**
-     * Reschedule appointment (Admin).
+     * Move a whole booking to a new start time. Admin may override a busy
+     * therapist / full salon / off-duty day with force_assign: true. Opening
+     * hours and past times are never overridable.
      */
     public function reschedule(Request $request, $id)
     {
         $request->validate([
-            'datetime' => 'required|date|after:now',
-            'notes' => 'nullable|string|max:500',
+            'datetime'     => 'required|date',
+            'notes'        => 'nullable|string|max:300',
             'force_assign' => 'sometimes|boolean',
-            'force' => 'sometimes|boolean',
+            'force'        => 'sometimes|boolean',
         ]);
-
-        $appt = Appointment::findOrFail($id);
 
         try {
-            $parsedDatetime = Carbon::parse($request->datetime);
-        } catch (\Exception $e) {
-            return response()->json(['message' => 'Invalid datetime format.'], 422);
+            $newStart = Carbon::parse($request->datetime)->seconds(0);
+        } catch (\Throwable $e) {
+            return $this->fail('Choose a valid date and time.', 'datetime');
+        }
+        if ($newStart->lte(now())) {
+            return $this->fail('Choose a time in the future.', 'datetime');
+        }
+        if ($newStart->gt(now()->addDays(90)->endOfDay())) {
+            return $this->fail('Bookings can be moved at most 90 days ahead.', 'datetime');
+        }
+        if (! in_array((int) $newStart->format('i'), [0, 30], true)) {
+            return $this->fail('Pick a time on the hour or half hour.', 'datetime');
         }
 
-        $oldDatetime = $appt->datetime->format('Y-m-d H:i:s');
-
-        // ── Admin override: allow forced move even at capacity / conflict. ──
         $force = $request->boolean('force_assign') || $request->boolean('force');
-        $forcedOverride = false;
 
-        $appt->loadMissing('service');
-        $moveDuration = $appt->service ? max(15, (int) $appt->service->duration) : 60;
-        if ($appt->therapist_id) {
-            if ($this->therapistHasConflict((int) $appt->therapist_id, $parsedDatetime, $moveDuration, (int) $appt->id)) {
-                if (!$force) {
-                    return response()->json([
-                        'message' => 'The assigned specialist already has a booking during the new time window. As admin you may force-move anyway — resend with force_assign: true.',
-                        'errors' => ['datetime' => ['Specialist time conflict for the requested window.']],
-                        'conflict' => true,
-                        'can_force' => true,
-                    ], 422);
+        $result = DB::transaction(function () use ($id, $newStart, $force) {
+            $rows = $this->lockedBooking($id);
+            if (! $rows) {
+                return ['code' => 404, 'message' => 'Booking not found.'];
+            }
+            $status = SessionWindow::status($rows);
+            if (! in_array($status, ['Pending', 'Confirmed'], true)) {
+                return ['code' => 422, 'message' => "A booking that is {$status} can’t be rescheduled."];
+            }
+            $old = SessionWindow::start($rows);
+            if ($newStart->eq($old)) {
+                // Already there (e.g. a second request for a sibling row).
+                return ['code' => 200, 'rows' => $rows, 'noop' => true, 'old' => $old, 'forced' => false];
+            }
+
+            $duration = SessionWindow::duration($rows);
+            $end      = $newStart->copy()->addMinutes($duration);
+            if (! SessionWindow::withinHours($newStart, $end)) {
+                return ['code' => 422, 'field' => 'datetime', 'message' => "This {$duration}-minute booking must fit within opening hours (9 AM – 9 PM)."];
+            }
+
+            $therapistId = $rows->reject(fn ($a) => $a->status === 'Cancelled')->pluck('therapist_id')->filter()->first();
+            $problems = [];
+            if ($therapistId) {
+                if (! TherapistAvailability::query()->where('therapist_id', $therapistId)->whereDate('date', '=', $newStart->toDateString())->exists()) {
+                    $problems[] = 'The assigned therapist is off duty that day.';
                 }
-                $forcedOverride = true;
+                if (SessionWindow::therapistConflict((int) $therapistId, $newStart, $end, $rows->pluck('id')->all())) {
+                    $problems[] = 'The assigned therapist already has a booking at that time.';
+                }
+            } else {
+                $working = User::role('therapist')->active()
+                    ->whereHas('availabilities', fn ($q) => $q->whereDate('date', $newStart->toDateString()))->count();
+                if ($working === 0) {
+                    $problems[] = 'No therapist is on duty that day.';
+                } elseif (SessionWindow::overlappingSessionCount($newStart, $end, $rows->pluck('id')->all()) >= $working) {
+                    $problems[] = 'Every therapist on duty is already booked at that time.';
+                }
             }
-        } elseif ($this->salonAtCapacity($parsedDatetime, $moveDuration, (int) $appt->id)) {
-            if (!$force) {
-                return response()->json([
-                    'message' => 'All specialist slots are fully booked for the new time window. As admin you may force-move anyway — resend with force_assign: true.',
-                    'errors' => ['datetime' => ['Salon capacity reached for the requested window.']],
-                    'conflict' => true,
-                    'can_force' => true,
-                ], 422);
+            if ($problems && ! $force) {
+                return ['code' => 422, 'conflict' => true, 'field' => 'datetime',
+                    'message' => implode(' ', $problems) . ' As admin you can still move it (override) — confirm to continue.'];
             }
-            $forcedOverride = true;
+
+            $actor = auth()->user()->name ?? 'Admin';
+            foreach ($rows->reject(fn ($a) => $a->status === 'Cancelled') as $row) {
+                $row->datetime = $newStart;
+                $row->reminder_24h_sent_at = null;
+                $row->reminder_2h_sent_at  = null;
+                if ($problems) {
+                    $row->notes = self::withInternalNote($row->notes, "Admin override by {$actor}: moved despite: " . implode(' ', $problems));
+                }
+                $row->save();
+            }
+
+            return ['code' => 200, 'rows' => $rows, 'noop' => false, 'old' => $old, 'forced' => (bool) $problems];
+        });
+
+        if ($result['code'] !== 200) {
+            return $this->fail($result['message'], $result['field'] ?? null, $result['code'],
+                ! empty($result['conflict']) ? ['conflict' => true, 'can_force' => true] : []);
         }
 
-        $appt->datetime = $parsedDatetime;
-        if ($request->filled('notes')) {
-            $noteText = 'Rescheduled: ' . trim($request->notes);
-            $appt->notes = $appt->notes ? $appt->notes . ' | ' . $noteText : $noteText;
+        $rows  = $this->fresh($result['rows']);
+        $first = $rows->first();
+        $ref   = $this->ref($first);
+
+        if (! $result['noop']) {
+            $note = trim(strip_tags((string) $request->notes));
+            if ($note !== '') {
+                foreach ($rows->reject(fn ($a) => $a->status === 'Cancelled') as $row) {
+                    $row->update(['notes' => self::withVisibleNote($row->notes, 'Rescheduled: ' . $note)]);
+                }
+            }
+            Notification::create([
+                'type'           => 'confirmed',
+                'title'          => 'Booking Rescheduled',
+                'description'    => "{$ref} · " . ($first->client->name ?? 'Client') . ' moved from ' . $result['old']->format('M j g:i A') . ' to ' . $newStart->format('M j g:i A'),
+                'appointment_id' => $first->id,
+            ]);
+            AuditLog::log('update', 'Appointment', ($result['forced'] ? '[ADMIN OVERRIDE] ' : '') . "Admin rescheduled booking {$ref} from "
+                . $result['old']->format('Y-m-d H:i') . ' to ' . $newStart->format('Y-m-d H:i'),
+                $this->adminAudit([
+                    'appointment_ids' => $rows->pluck('id')->all(),
+                    'forced_override' => $result['forced'],
+                    'notes'           => $request->notes,
+                ], $result['forced'] ? 'warning' : 'info'));
+            $this->clearDashboardCache();
+            $rows = $this->fresh($rows);
         }
-        if ($forcedOverride) {
-            $overrideNote = 'Admin override: forced reschedule despite conflict/capacity by ' . (auth()->user()?->name ?? 'System Admin');
-            $appt->notes = $appt->notes ? $appt->notes . ' | ' . $overrideNote : $overrideNote;
-        }
-
-        // Reset reminder timestamps
-        $appt->reminder_24h_sent_at = null;
-        $appt->reminder_2h_sent_at = null;
-        $appt->save();
-
-        $appt->load(['client', 'therapist', 'service']);
-
-        AuditLog::log('update', 'Appointment', ($forcedOverride ? '[ADMIN OVERRIDE] ' : '') . "Admin rescheduled booking #{$appt->id} from {$oldDatetime} to {$appt->datetime->format('Y-m-d H:i:s')}" . ($forcedOverride ? ' despite conflict/capacity' : ''), [
-            'actor' => auth()->user()?->name ?? 'System Admin',
-            'actor_role' => 'admin',
-            'module' => 'Bookings',
-            'severity' => 'warning',
-            'metadata' => [
-                'appointment_id' => $appt->id,
-                'old_datetime' => $oldDatetime,
-                'new_datetime' => $appt->datetime->format('Y-m-d H:i:s'),
-                'notes' => $request->notes ?? null,
-                'forced_override' => $forcedOverride,
-            ]
-        ]);
-
-        $this->clearDashboardCache();
 
         return response()->json([
-            'message' => $forcedOverride ? 'Appointment force-rescheduled by admin (override logged).' : 'Appointment rescheduled successfully',
-            'forced_override' => $forcedOverride,
-            'appointment' => [
-                'id' => $appt->id,
-                'client_name' => $appt->client ? $appt->client->name : 'Client',
-                'therapist_name' => $appt->therapist ? $appt->therapist->name : 'Unassigned',
-                'therapist_id' => $appt->therapist_id,
-                'service' => $appt->service ? $appt->service->name : 'Massage Service',
-                'datetime' => $appt->datetime->format('Y-m-d H:i:s'),
-                'status' => $appt->status,
-                'notes' => $appt->notes ?? '',
-            ]
+            'message'         => ($result['forced'] ? 'Override saved — ' : '') . "Booking {$ref} moved to " . $newStart->format('D, M j · g:i A') . '.',
+            'forced_override' => $result['forced'],
+            'appointment'     => $this->adminBookingPayload($rows),
         ]);
     }
 
+    /** Legacy-compatible single object for the admin UI, describing the whole booking. */
+    private function adminBookingPayload(Collection $rows): array
+    {
+        $first = $rows->first();
+        $live  = SessionWindow::live($rows);
+        $therapist = $live->first(fn ($a) => $a->therapist)?->therapist;
+
+        return [
+            'id'              => $first->id,
+            'appointment_ids' => $rows->pluck('id')->all(),
+            'client_name'     => $first->client->name ?? 'Client',
+            'therapist_name'  => $therapist->name ?? 'Unassigned',
+            'therapist_id'    => $therapist->id ?? null,
+            'service'         => $live->map(fn ($a) => $a->service->name ?? 'Service')->implode(', '),
+            'datetime'        => SessionWindow::start($rows)->format('Y-m-d H:i:s'),
+            'status'          => SessionWindow::status($rows),
+            'notes'           => $first->notes ?? '',
+            'payment_status'  => $live->every(fn ($a) => $a->payment_status === 'paid') ? 'paid' : ($first->payment_status ?? 'unpaid'),
+            'payment_method'  => $first->payment_method ?? 'cash',
+            'amount_paid'     => (float) $live->sum(fn ($a) => (float) ($a->amount_paid ?? 0)),
+            'paid_at'         => $first->paid_at?->format('Y-m-d H:i:s'),
+        ];
+    }
+
+    private function adminAudit(array $metadata, string $severity = 'info', string $module = 'Bookings'): array
+    {
+        return [
+            'actor'      => auth()->user()->name ?? 'System Admin',
+            'actor_role' => 'admin',
+            'module'     => $module,
+            'severity'   => $severity,
+            'metadata'   => $metadata,
+        ];
+    }
+
     /**
-     * Get list of therapists and their scheduled availabilities.
+     * Therapists with their duty days (for the assign dialog and roster views).
      */
     public function getTherapists()
     {
         $therapists = User::role('therapist')
-            ->with(['availabilities' => function ($q) {
-                $q->orderBy('date', 'asc');
-            }])
+            ->with(['availabilities' => fn ($q) => $q->orderBy('date')])
+            ->orderBy('name')
             ->get()
-            ->map(function ($t) {
-                $availDates = $t->availabilities
-                    ->pluck('date')
-                    ->map(fn($date) => Carbon::parse($date)->format('Y-m-d'))
-                    ->values()
-                    ->toArray();
+            ->map(fn ($t) => [
+                'id'             => $t->id,
+                'name'           => $t->name,
+                'email'          => $t->email,
+                'status'         => $t->status ?? 'active',
+                'availabilities' => $t->availabilities->pluck('date')->map(fn ($d) => Carbon::parse($d)->format('Y-m-d'))->values()->all(),
+                'specialty'      => $t->specialty ?: 'Spa Professional',
+            ]);
 
-                return [
-                    'id' => $t->id,
-                    'name' => $t->name,
-                    'email' => $t->email,
-                    'availabilities' => $availDates,
-                    'specialty' => $t->specialty ?: 'Spa Professional'
-                ];
-            });
-
-        return response()->json([
-            'therapists' => $therapists
-        ]);
+        return response()->json(['therapists' => $therapists]);
     }
 
     // ── SERVICES CRUD ────────────────────────────────────────────────────────
@@ -1206,7 +1299,7 @@ class AdminController extends Controller
     {
         return [
             'name.unique'    => 'A service with this name already exists.',
-            'image.regex'    => 'The photo link must start with http://, https://, / or storage/.',
+            'image.regex'    => 'Upload a photo or paste a link that starts with https://.',
             'duration.min'   => 'Duration must be at least 5 minutes.',
             'duration.max'   => 'Duration cannot exceed 720 minutes (12 hours).',
             'price.max'      => 'Price cannot exceed ₱1,000,000.',
@@ -1252,7 +1345,11 @@ class AdminController extends Controller
         $this->normalizeServiceInput($request);
         $validated = $request->validate($this->serviceRules((int) $service->id), $this->serviceMessages());
 
+        $oldImage = $service->image;
         DB::transaction(fn () => $service->update($validated));
+        if ($oldImage !== $service->image) {
+            UploadedImage::forget($oldImage);
+        }
         $this->clearDashboardCache();
 
         return response()->json([
@@ -1275,7 +1372,9 @@ class AdminController extends Controller
                 return ['deactivated' => true, 'service' => $service->fresh()];
             }
 
+            $image = $service->image;
             $service->delete();
+            DB::afterCommit(fn () => UploadedImage::forget($image));
             return ['deactivated' => false, 'service' => null];
         });
 
@@ -1295,593 +1394,695 @@ class AdminController extends Controller
         ]);
     }
 
+    // ── CUSTOMERS ────────────────────────────────────────────────────────────
+
+    private const PH_MOBILE = '/^(09\d{9}|\+?639\d{9})$/';
+    private const PERSON_NAME = '/^[\pL.\'\- ]+$/u';
+    private const ACTIVE_STATUSES = ['Pending', 'Confirmed', 'In Progress', 'Completed by Therapist'];
+
     /**
-     * Get all registered client customers with full profile data.
+     * Every client with their visit count, money actually paid, and the last 10 visits.
+     * A multi-service checkout counts as ONE visit.
      */
     public function getCustomers()
     {
         $clients = User::role('client')
             ->with([
-                'appointments' => function ($q) {
-                    $q->select('id', 'client_id', 'service_id', 'therapist_id', 'datetime', 'status', 'amount_paid')
-                        ->with([
-                            'service:id,name,price',
-                            'therapist:id,name'
-                        ])
-                        ->orderBy('datetime', 'desc');
-                }
+                'appointments' => fn ($q) => $q
+                    ->select('id', 'client_id', 'service_id', 'therapist_id', 'booking_group_id', 'datetime', 'status', 'amount_paid', 'payment_status')
+                    ->with(['service:id,name,price,duration', 'therapist:id,name'])
+                    ->orderBy('datetime', 'desc'),
             ])
-            ->withCount('appointments')
             ->orderBy('created_at', 'desc')
             ->get()
-            ->map(function ($c) {
-                $totalSpent = $c->appointments
-                    ->where('status', 'Completed')
-                    ->sum(fn($a) => $a->amount_paid ? (float) $a->amount_paid : ($a->service ? (float) $a->service->price : 0));
+            ->map(function (User $c) {
+                $visits = $c->appointments->groupBy(fn ($a) => SessionWindow::key($a));
 
-                $tier = $c->tier ?? 'Regular';
-                if ($c->appointments_count >= 5 && $tier === 'Regular') {
+                $history = $visits->map(function (Collection $rows) {
+                    $live = SessionWindow::live($rows);
+                    $first = $rows->sortBy('id')->first();
+
+                    return [
+                        'id'        => 'b' . $first->id,
+                        'service'   => $live->map(fn ($a) => $a->service->name ?? 'Service')->implode(', '),
+                        'date'      => $first->datetime ? $first->datetime->format('Y-m-d') : '',
+                        'therapist' => $live->first(fn ($a) => $a->therapist)?->therapist->name ?? 'Unassigned',
+                        'status'    => SessionWindow::status($rows),
+                        'amount'    => (float) $live->sum(fn ($a) => $a->payment_status === 'paid'
+                            ? (float) $a->amount_paid
+                            : (float) ($a->service->price ?? 0)),
+                    ];
+                })->sortByDesc('date')->values();
+
+                $completed = $history->where('status', 'Completed');
+                $spent = (float) $c->appointments
+                    ->where('status', 'Completed')
+                    ->where('payment_status', 'paid')
+                    ->sum(fn ($a) => (float) $a->amount_paid);
+
+                $tier = $c->tier ?: 'Regular';
+                if ($tier === 'Regular' && $completed->count() >= 5) {
                     $tier = 'VIP';
                 }
 
-                $history = $c->appointments->take(10)->map(fn($a) => [
-                    'id' => 'b' . $a->id,
-                    'service' => $a->service ? $a->service->name : 'Service',
-                    'date' => $a->datetime ? $a->datetime->format('Y-m-d') : '',
-                    'therapist' => $a->therapist ? $a->therapist->name : 'Unassigned',
-                    'status' => $a->status,
-                    'amount' => $a->amount_paid ? (float) $a->amount_paid : ($a->service ? (float) $a->service->price : 0),
-                ])->values()->toArray();
-
                 return [
-                    'id' => $c->id,
-                    'name' => $c->name,
-                    'email' => $c->email,
-                    'phone' => $c->phone ?? '',
-                    'tier' => $tier,
-                    'bookings' => $c->appointments_count,
-                    'totalSpent' => $totalSpent,
-                    'notes' => $c->notes ?? '',
-                    'created_at' => $c->created_at ? $c->created_at->format('Y-m-d') : date('Y-m-d'),
-                    'history' => $history,
+                    'id'         => $c->id,
+                    'name'       => $c->name,
+                    'email'      => $c->email,
+                    'phone'      => $c->phone ?? '',
+                    'tier'       => $tier,
+                    'bookings'   => $visits->count(),
+                    'active_bookings' => $history->whereIn('status', self::ACTIVE_STATUSES)->count(),
+                    'totalSpent' => round($spent, 2),
+                    'notes'      => $c->notes ?? '',
+                    'created_at' => $c->created_at ? $c->created_at->format('Y-m-d') : null,
+                    'history'    => $history->take(10)->all(),
                 ];
             });
 
-        return response()->json([
-            'customers' => $clients
-        ]);
+        return response()->json(['customers' => $clients]);
     }
 
-    /**
-     * Clear cached dashboard data on mutation.
-     */
+    /** Clear cached dashboard data on mutation. */
     private function clearDashboardCache(): void
     {
-        Cache::forget('admin_dashboard_data');
-        Cache::forget('admin_dashboard');
-        Cache::forget('revenue_category_breakdown');
-        Cache::forget('repeat_clients_count');
-        Cache::forget('admin_all_appointments');
-        Cache::forget('all_services');
+        foreach (['admin_dashboard_data', 'admin_dashboard', 'revenue_category_breakdown', 'repeat_clients_count', 'admin_all_appointments', 'all_services'] as $key) {
+            Cache::forget($key);
+        }
     }
 
-    /**
-     * Register a new customer (client role user).
-     */
+    /** Trim names, lower-case e-mails and strip spaces/dashes from phone numbers before validating. */
+    private function normalizePerson(Request $request): void
+    {
+        $data = [];
+        if (is_string($request->input('name'))) {
+            $data['name'] = preg_replace('/\s+/u', ' ', trim($request->input('name')));
+        }
+        if (is_string($request->input('email'))) {
+            $data['email'] = strtolower(trim($request->input('email')));
+        }
+        if ($request->has('phone')) {
+            $phone = is_string($request->input('phone')) ? preg_replace('/[\s\-().]/', '', $request->input('phone')) : $request->input('phone');
+            $data['phone'] = $phone === '' ? null : $phone;
+        }
+        foreach (['notes', 'specialty'] as $key) {
+            if (is_string($request->input($key))) {
+                $value = trim($request->input($key));
+                $data[$key] = $value === '' ? null : $value;
+            }
+        }
+        $request->merge($data);
+    }
+
+    /** @return array<string, string> */
+    private function personMessages(): array
+    {
+        return [
+            'name.regex'    => 'The name may only contain letters, spaces, hyphens, apostrophes and periods.',
+            'phone.regex'   => 'Enter a valid PH mobile number (e.g. 0917 123 4567 or +63 917 123 4567).',
+            'email.unique'  => 'This email address is already registered.',
+            'password.min'  => 'The password must be at least 8 characters.',
+            'password.confirmed' => 'The passwords do not match.',
+        ];
+    }
+
+    /** Register a client account. The client sets their own password with "Forgot password". */
     public function storeCustomer(Request $request)
     {
+        $this->normalizePerson($request);
         $validated = $request->validate([
-            'name' => ['required', 'string', 'min:2', 'max:100', 'regex:/^[A-Za-zÀ-ÿ.\'\- ]+$/u'],
-            'email' => 'required|email|max:255|unique:users,email',
-            'phone' => ['nullable', 'string', 'max:20', 'regex:/^(\+?639\d{9}|09\d{9}|639\d{9})$/'],
-            'tier' => 'nullable|in:Regular,VIP',
-            'notes' => 'nullable|string|max:1000',
-        ], [
-            'name.regex' => 'The name may only contain letters, spaces, hyphens, apostrophes, and periods.',
-            'phone.regex' => 'The phone must be a valid PH mobile (e.g. 09171234567 or +639171234567).',
-        ]);
+            'name'  => ['required', 'string', 'min:2', 'max:100', 'regex:' . self::PERSON_NAME],
+            'email' => ['required', 'email:rfc', 'max:255', Rule::unique('users', 'email')],
+            'phone' => ['nullable', 'string', 'regex:' . self::PH_MOBILE],
+            'tier'  => ['nullable', 'in:Regular,VIP'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ], $this->personMessages());
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'phone' => $validated['phone'] ?? null,
-            'tier' => $validated['tier'] ?? 'Regular',
-            'notes' => $validated['notes'] ?? null,
-            'password' => bcrypt('Temp@' . rand(10000, 99999)), // temp password
-        ]);
+        $user = DB::transaction(function () use ($validated) {
+            $user = User::create([
+                'name'     => $validated['name'],
+                'email'    => $validated['email'],
+                'phone'    => $validated['phone'] ?? null,
+                'tier'     => $validated['tier'] ?? 'Regular',
+                'notes'    => $validated['notes'] ?? null,
+                'status'   => 'active',
+                // Unknown random password: the client sets their own via "Forgot password".
+                'password' => Hash::make(Str::password(32)),
+            ]);
+            $user->assignRole('client');
 
-        $user->assignRole('client');
+            return $user;
+        });
+
+        AuditLog::log('create', 'Customer', "Registered client {$user->name} ({$user->email})", $this->peopleAudit(['user_id' => $user->id], 'Customers'));
+        $this->clearDashboardCache();
 
         return response()->json([
-            'message' => 'Customer registered successfully',
+            'message'  => "{$user->name} is registered. They can sign in after setting a password with “Forgot password” on the login page.",
             'customer' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'phone' => $user->phone ?? '',
-                'tier' => $user->tier,
-                'bookings' => 0,
+                'id'         => $user->id,
+                'name'       => $user->name,
+                'email'      => $user->email,
+                'phone'      => $user->phone ?? '',
+                'tier'       => $user->tier,
+                'bookings'   => 0,
+                'active_bookings' => 0,
                 'totalSpent' => 0,
-                'notes' => $user->notes ?? '',
+                'notes'      => $user->notes ?? '',
                 'created_at' => $user->created_at->format('Y-m-d'),
-                'history' => [],
-            ]
+                'history'    => [],
+            ],
         ], 201);
     }
 
-    /**
-     * Update customer notes/tier.
-     */
+    /** Update a client's name, phone, tier and notes. Only the fields sent are changed. */
     public function updateCustomer(Request $request, $id)
     {
-        $user = User::role('client')->findOrFail($id);
+        $user = User::role('client')->find($id);
+        if (! $user) {
+            return response()->json(['message' => 'Customer not found.'], 404);
+        }
 
+        $this->normalizePerson($request);
         $validated = $request->validate([
-            'name' => ['nullable', 'string', 'min:2', 'max:100', 'regex:/^[A-Za-zÀ-ÿ.\'\- ]+$/u'],
-            'notes' => 'nullable|string|max:1000',
-            'tier' => 'nullable|in:Regular,VIP',
-            'phone' => ['nullable', 'string', 'max:20', 'regex:/^(\+?639\d{9}|09\d{9}|639\d{9})$/'],
-        ], [
-            'name.regex' => 'The name may only contain letters, spaces, hyphens, apostrophes, and periods.',
-            'phone.regex' => 'The phone must be a valid PH mobile (e.g. 09171234567 or +639171234567).',
-        ]);
+            'name'  => ['sometimes', 'required', 'string', 'min:2', 'max:100', 'regex:' . self::PERSON_NAME],
+            'phone' => ['sometimes', 'nullable', 'string', 'regex:' . self::PH_MOBILE],
+            'tier'  => ['sometimes', 'required', 'in:Regular,VIP'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
+        ], $this->personMessages());
 
+        if (! $validated) {
+            return response()->json(['message' => 'Nothing to update.'], 422);
+        }
+
+        $before = $user->only(array_keys($validated));
         $user->update($validated);
 
+        AuditLog::log('update', 'Customer', "Updated client {$user->name} (#{$user->id})", $this->peopleAudit([
+            'user_id' => $user->id,
+            'changed' => array_keys(array_diff_assoc(array_map('strval', $validated), array_map('strval', $before))),
+        ], 'Customers'));
+
         return response()->json([
-            'message' => 'Customer updated successfully'
+            'message'  => 'Customer details updated.',
+            'customer' => [
+                'id'    => $user->id,
+                'name'  => $user->name,
+                'email' => $user->email,
+                'phone' => $user->phone ?? '',
+                'tier'  => $user->tier ?: 'Regular',
+                'notes' => $user->notes ?? '',
+            ],
         ]);
     }
 
     /**
-     * Delete customer account.
+     * Delete a client account. Refused while they have open bookings or any paid
+     * booking, because deleting a client also deletes their bookings (and with
+     * them the salon's payment records).
      */
     public function deleteCustomer($id)
     {
-        $user = User::role('client')->findOrFail($id);
-
-        // Revoke any active tokens
-        $user->tokens()->delete();
-
-        // Delete user
-        $user->delete();
-
-        return response()->json([
-            'message' => 'Customer account deleted successfully'
-        ]);
-    }
-
-    /**
-     * Get RBAC roles, system permissions, and per-user permission overrides.
-     */
-    public function getPermissions()
-    {
-        $roles = Role::with('permissions')->get();
-        $permissions = Permission::all()->pluck('name');
-
-        $rolePermissions = [];
-        foreach ($roles as $role) {
-            $rolePermissions[$role->name] = $role->permissions->pluck('name')->toArray();
+        $user = User::role('client')->find($id);
+        if (! $user) {
+            return response()->json(['message' => 'Customer not found.'], 404);
         }
 
-        // Fetch all team members (therapist & staff) plus admins with their individual authorizations
-        $teamMembers = User::whereHas('roles', function ($q) {
-            $q->whereIn('name', ['therapist', 'staff', 'admin']);
-        })
-            ->with('roles')
-            ->orderBy('name', 'asc')
-            ->get()
-            ->map(function ($u) {
-                /** @var User $u */
-                $roleName = $u->roles->first()?->name ?? 'client';
-                return [
-                    'id' => $u->id,
-                    'name' => $u->name,
-                    'email' => $u->email,
-                    'phone' => $u->phone ?? '',
-                    'role' => $roleName,
-                    'status' => $u->status ?? 'active',
-                    'specialty' => $u->specialty ?? '',
-                    'has_custom_permissions' => !is_null($u->custom_permissions),
-                    'custom_permissions' => $u->custom_permissions,
-                    'effective_permissions' => $u->getEffectivePermissions(),
-                ];
-            });
-
-        return response()->json([
-            'roles' => $rolePermissions,
-            'all_permissions' => $permissions,
-            'team_members' => $teamMembers,
-        ]);
-    }
-
-    /**
-     * Update RBAC default permissions for roles and log audit event.
-     */
-    public function updatePermissions(Request $request)
-    {
-        $permissionsData = $request->input('permissions', []);
-
-        foreach ($permissionsData as $roleName => $perms) {
-            /** @var Role|null $role */
-            $role = Role::where('name', $roleName)->first();
-            if (!$role)
-                continue;
-
-            // Prevent accidentally clearing admin full permissions
-            if ($roleName === 'admin') {
-                continue;
-            }
-
-            $enabledPerms = array_keys(array_filter($perms));
-            // Ensure permissions exist before syncing
-            foreach ($enabledPerms as $permName) {
-                Permission::firstOrCreate(['name' => $permName, 'guard_name' => 'web']);
-            }
-            $role->syncPermissions($enabledPerms);
-        }
-
-        $actor = auth()->user()?->name ?? 'System Admin';
-        $actorRole = auth()->user()?->roles?->first()?->name ?? 'admin';
-
-        AuditLog::log('update', 'RBAC Permissions', "Updated permissions for system roles", [
-            'actor' => $actor,
-            'actor_role' => $actorRole,
-            'module' => 'Access Control',
-            'severity' => 'warning',
-            'metadata' => [
-                'updated_roles' => array_keys($permissionsData),
-                'permissions_payload' => $permissionsData,
-            ]
-        ]);
-
-        return response()->json([
-            'message' => 'RBAC permissions updated and logged successfully',
-        ]);
-    }
-
-    /**
-     * Update or reset individual user authorizations (Custom Permissions).
-     */
-    public function updateUserPermissions(Request $request, $id)
-    {
-        $user = User::findOrFail($id);
-
-        // Security check: cannot alter admin permissions unless self
-        if ($user->hasRole('admin') && auth()->id() !== $user->id) {
+        $active = Appointment::where('client_id', $user->id)->whereIn('status', self::ACTIVE_STATUSES)->count();
+        if ($active > 0) {
             return response()->json([
-                'message' => 'Administrator permissions cannot be modified.',
-            ], 403);
+                'message' => "{$user->name} still has {$active} open booking" . ($active === 1 ? '' : 's') . '. Cancel or complete them before deleting this account.',
+            ], 422);
         }
-
-        $resetToDefault = $request->boolean('reset', false) || $request->input('mode') === 'inherit';
-
-        if ($resetToDefault) {
-            // Revert back to inheriting role permissions
-            $user->custom_permissions = null;
-            $user->save();
-            $user->syncPermissions([]); // clears model_has_permissions
-
-            AuditLog::log('update', 'User Permissions', "Reset authorizations to role defaults for user #{$user->id} ({$user->name})", [
-                'actor' => auth()->user()?->name ?? 'System Admin',
-                'actor_role' => auth()->user()?->roles?->first()?->name ?? 'admin',
-                'module' => 'Access Control',
-                'severity' => 'info',
-                'metadata' => [
-                    'user_id' => $user->id,
-                    'user_name' => $user->name,
-                    'role' => $user->roles->first()?->name,
-                    'action' => 'reset_to_role_default'
-                ]
-            ]);
-
+        $paid = Appointment::where('client_id', $user->id)->where('payment_status', 'paid')->count();
+        if ($paid > 0) {
             return response()->json([
-                'message' => "Authorizations for {$user->name} reset to default role permissions.",
-                'user' => [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'role' => $user->roles->first()?->name,
-                    'has_custom_permissions' => false,
-                    'custom_permissions' => null,
-                    'effective_permissions' => $user->getEffectivePermissions(),
-                ]
-            ]);
-        }
-
-        $validated = $request->validate([
-            'permissions' => 'required|array',
-            'permissions.*' => 'string',
-        ]);
-
-        $permNames = array_values(array_unique($validated['permissions']));
-
-        foreach ($permNames as $pName) {
-            Permission::firstOrCreate(['name' => $pName, 'guard_name' => 'web']);
-        }
-
-        $user->custom_permissions = $permNames;
-        $user->save();
-        $user->syncPermissions($permNames);
-
-        AuditLog::log('update', 'User Permissions', "Updated custom authorizations for user #{$user->id} ({$user->name}): " . implode(', ', $permNames), [
-            'actor' => auth()->user()?->name ?? 'System Admin',
-            'actor_role' => auth()->user()?->roles?->first()?->name ?? 'admin',
-            'module' => 'Access Control',
-            'severity' => 'info',
-            'metadata' => [
-                'user_id' => $user->id,
-                'user_name' => $user->name,
-                'role' => $user->roles->first()?->name,
-                'custom_permissions' => $permNames,
-            ]
-        ]);
-
-        return response()->json([
-            'message' => "Custom authorizations for {$user->name} saved successfully!",
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->roles->first()?->name,
-                'has_custom_permissions' => true,
-                'custom_permissions' => $user->custom_permissions,
-                'effective_permissions' => $user->getEffectivePermissions(),
-            ]
-        ]);
-    }
-
-    /**
-     * Get team members (therapists and staff coordinators).
-     */
-    public function getTeamMembers()
-    {
-        $members = User::whereHas('roles', function ($q) {
-            $q->whereIn('name', ['therapist', 'staff']);
-        })
-            ->with('roles')
-            ->orderBy('created_at', 'desc')
-            ->get()
-            ->map(function ($u) {
-                /** @var User $u */
-                $roleName = $u->roles->first()?->name ?? 'therapist';
-                return [
-                    'id' => $u->id,
-                    'name' => $u->name,
-                    'email' => $u->email,
-                    'phone' => $u->phone ?? '',
-                    'role' => $roleName,
-                    'specialty' => $u->specialty ?: ($roleName === 'therapist' ? 'General Wellness & Spa' : 'Front Desk Coordinator'),
-                    'status' => $u->status ?? 'active',
-                    'joined' => $u->created_at ? $u->created_at->format('Y-m-d') : date('Y-m-d'),
-                    'commRate' => $roleName === 'therapist' ? 40 : null,
-                    'has_custom_permissions' => !is_null($u->custom_permissions),
-                    'custom_permissions' => $u->custom_permissions,
-                    'effective_permissions' => $u->getEffectivePermissions(),
-                ];
-            });
-
-        return response()->json([
-            'team_members' => $members
-        ]);
-    }
-
-    /**
-     * Store new team member (therapist or staff only - strictly NO admin allowed).
-     */
-    public function storeTeamMember(Request $request)
-    {
-        // Explicit security check: Admin roles cannot be added via team member onboarding
-        if (strtolower($request->input('role', '')) === 'admin') {
-            return response()->json([
-                'message' => 'Security Policy: Administrator accounts cannot be provisioned through team onboarding.',
-                'errors' => [
-                    'role' => ['Administrator role cannot be assigned here for security and governance.']
-                ]
+                'message' => "{$user->name} has paid bookings on record. The account is kept so the salon’s payment history stays complete.",
             ], 422);
         }
 
-        // Bridge confirmPassword to password_confirmation for Laravel confirmed rule
-        if ($request->filled('confirmPassword') && !$request->filled('password_confirmation')) {
-            $request->merge(['password_confirmation' => $request->input('confirmPassword')]);
+        $name = $user->name;
+        DB::transaction(function () use ($user) {
+            $user->tokens()->delete();
+            $user->delete();
+        });
+
+        AuditLog::log('delete', 'Customer', "Deleted client {$name} (#{$id})", $this->peopleAudit(['user_id' => (int) $id], 'Customers', 'warning'));
+        $this->clearDashboardCache();
+
+        return response()->json(['message' => "{$name}'s account was deleted."]);
+    }
+
+    // ── ACCESS CONTROL ───────────────────────────────────────────────────────
+
+    /** The only permission names the app understands (see User::getEffectivePermissions). */
+    private const APP_PERMISSIONS = ['bookings', 'services', 'history', 'settings', 'analytics', 'userMgmt'];
+
+    /** Role defaults, the permission list, and each team member's authorizations. */
+    public function getPermissions()
+    {
+        foreach (self::APP_PERMISSIONS as $name) {
+            Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+        }
+
+        $rolePermissions = [];
+        foreach (Role::with('permissions')->get() as $role) {
+            $rolePermissions[$role->name] = $role->permissions->pluck('name')->values()->all();
+        }
+
+        $members = User::query()->whereHas('roles', fn ($q) => $q->whereIn('name', ['therapist', 'staff', 'admin']))
+            ->with('roles')
+            ->orderBy('name')
+            ->get();
+
+        $teamMembers = [];
+        foreach ($members as $u) {
+            /** @var User $u */
+            $teamMembers[] = [
+                'id'     => $u->id,
+                'name'   => $u->name,
+                'email'  => $u->email,
+                'phone'  => $u->phone ?? '',
+                'role'   => $u->roles->first()?->name ?? 'client',
+                'status' => $u->status ?? 'active',
+                'specialty' => $u->specialty ?? '',
+                'has_custom_permissions' => ! is_null($u->custom_permissions),
+                'custom_permissions'     => $u->custom_permissions,
+                'effective_permissions'  => $u->getEffectivePermissions(),
+            ];
+        }
+
+        return response()->json([
+            'roles'           => $rolePermissions,
+            'all_permissions' => self::APP_PERMISSIONS,
+            'team_members'    => $teamMembers,
+        ]);
+    }
+
+    /** Save the default permissions of the staff and therapist roles. Admin always has everything. */
+    public function updatePermissions(Request $request)
+    {
+        $request->validate([
+            'permissions'   => 'required|array',
+            'permissions.*' => 'array',
+        ]);
+
+        $saved = [];
+        foreach ($request->input('permissions') as $roleName => $perms) {
+            if (! in_array($roleName, ['staff', 'therapist'], true)) {
+                continue; // admin is fixed; clients have no back-office access
+            }
+            $unknown = array_diff(array_keys($perms), self::APP_PERMISSIONS);
+            if ($unknown) {
+                return response()->json([
+                    'message' => 'Unknown permission: ' . implode(', ', $unknown) . '.',
+                    'errors'  => ["permissions.{$roleName}" => ['Unknown permission: ' . implode(', ', $unknown) . '.']],
+                ], 422);
+            }
+            $saved[$roleName] = array_values(array_keys(array_filter($perms, fn ($on) => filter_var($on, FILTER_VALIDATE_BOOLEAN))));
+        }
+
+        if (! $saved) {
+            return response()->json(['message' => 'Send the permissions of the staff and/or therapist role.'], 422);
+        }
+
+        DB::transaction(function () use ($saved) {
+            foreach (self::APP_PERMISSIONS as $name) {
+                Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+            }
+            foreach ($saved as $roleName => $names) {
+                Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'web'])->syncPermissions($names);
+            }
+        });
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
+        AuditLog::log('update', 'RBAC Permissions', 'Updated default permissions for ' . implode(' and ', array_keys($saved)), $this->peopleAudit($saved, 'Access Control', 'warning'));
+
+        return response()->json(['message' => 'Role permissions saved.', 'roles' => $saved]);
+    }
+
+    /** Give one team member their own permissions, or reset them to their role's defaults. */
+    public function updateUserPermissions(Request $request, $id)
+    {
+        $user = User::find($id);
+        if (! $user || ! $user->hasAnyRole(['therapist', 'staff', 'admin'])) {
+            return response()->json(['message' => 'Team member not found.'], 404);
+        }
+        if ($user->hasRole('admin')) {
+            return response()->json(['message' => 'Administrators always have full access; their permissions cannot be changed.'], 403);
+        }
+
+        $role = $user->roles->first()?->name;
+
+        if ($request->boolean('reset') || $request->input('mode') === 'inherit') {
+            $user->custom_permissions = null;
+            $user->save();
+            $user->syncPermissions([]);
+            app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
+            AuditLog::log('update', 'User Permissions', "Reset {$user->name}'s permissions to the {$role} defaults", $this->peopleAudit(['user_id' => $user->id], 'Access Control'));
+
+            return response()->json([
+                'message' => "{$user->name} now uses the default {$role} permissions.",
+                'user'    => $this->permissionUser($user->fresh()),
+            ]);
         }
 
         $validated = $request->validate([
-            'name' => 'required|string|min:2|max:100',
-            'email' => 'required|email|max:150|unique:users,email',
-            'phone' => ['nullable', 'string', 'max:25', 'regex:/^[0-9+()\- ]{7,25}$/'],
-            'role' => 'required|string|in:therapist,staff',
-            'specialty' => 'nullable|string|max:150',
-            'status' => 'required|string|in:active,inactive',
-            'password' => 'required|string|min:8|confirmed',
+            'permissions'   => 'present|array',
+            'permissions.*' => ['string', Rule::in(self::APP_PERMISSIONS)],
         ], [
-            'role.in' => 'Selected role must be either Therapist or Staff Coordinator.',
-            'password.min' => 'Password must be at least 8 characters long.',
-            'password.confirmed' => 'Password confirmation does not match.',
-            'email.unique' => 'This email address is already registered in the system.',
-            'phone.regex' => 'Please enter a valid phone number (e.g., +63 917 123 4567).',
+            'permissions.*.in' => 'Unknown permission.',
         ]);
 
-        $user = User::create([
-            'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
-            'phone' => !empty($validated['phone']) ? trim($validated['phone']) : null,
-            'specialty' => !empty($validated['specialty']) ? trim($validated['specialty']) : null,
-            'status' => $validated['status'],
-            'password' => \Illuminate\Support\Facades\Hash::make($validated['password']),
-        ]);
+        $names = array_values(array_unique($validated['permissions']));
+        foreach ($names as $name) {
+            Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+        }
+        $user->custom_permissions = $names;
+        $user->save();
+        $user->syncPermissions($names);
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $user->assignRole($validated['role']);
-
-        $roleLabel = $validated['role'] === 'therapist' ? 'Therapist' : 'Staff Coordinator';
-        AuditLog::log('create', 'User Management', "Admin provisioned new {$roleLabel} account: {$user->name} ({$user->email})", [
-            'actor' => auth()->user()?->name ?? 'System Admin',
-            'actor_role' => 'admin',
-            'module' => 'Team Members',
-            'severity' => 'info',
-            'metadata' => [
-                'user_id' => $user->id,
-                'role' => $validated['role'],
-                'specialty' => $user->specialty,
-                'status' => $user->status,
-            ]
-        ]);
+        AuditLog::log('update', 'User Permissions', "Set custom permissions for {$user->name}: " . ($names ? implode(', ', $names) : 'none'), $this->peopleAudit([
+            'user_id' => $user->id, 'permissions' => $names,
+        ], 'Access Control'));
 
         return response()->json([
-            'message' => "New {$roleLabel} account successfully created!",
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'phone' => $user->phone ?? '',
-                'role' => $validated['role'],
-                'specialty' => $user->specialty ?: ($validated['role'] === 'therapist' ? 'General Wellness & Spa' : 'Front Desk Coordinator'),
-                'status' => $user->status,
-                'joined' => $user->created_at->format('Y-m-d'),
-                'commRate' => $validated['role'] === 'therapist' ? 40 : null,
-            ]
+            'message' => "Custom permissions for {$user->name} saved.",
+            'user'    => $this->permissionUser($user->fresh()),
+        ]);
+    }
+
+    private function permissionUser(User $user): array
+    {
+        return [
+            'id'    => $user->id,
+            'name'  => $user->name,
+            'email' => $user->email,
+            'role'  => $user->roles->first()?->name,
+            'has_custom_permissions' => ! is_null($user->custom_permissions),
+            'custom_permissions'     => $user->custom_permissions,
+            'effective_permissions'  => $user->getEffectivePermissions(),
+        ];
+    }
+
+    // ── TEAM MEMBERS (therapists & staff; never admins or clients) ───────────
+
+    public function getTeamMembers()
+    {
+        $members = [];
+        $rows = User::query()->whereHas('roles', fn ($q) => $q->whereIn('name', ['therapist', 'staff']))
+            ->with('roles')
+            ->orderBy('created_at', 'desc')
+            ->get();
+        foreach ($rows as $u) {
+            /** @var User $u */
+            $members[] = $this->teamPayload($u);
+        }
+
+        return response()->json(['team_members' => $members]);
+    }
+
+    private function teamPayload(User $u): array
+    {
+        $role = $u->roles->first()?->name ?? 'therapist';
+
+        return [
+            'id'        => $u->id,
+            'name'      => $u->name,
+            'email'     => $u->email,
+            'phone'     => $u->phone ?? '',
+            'role'      => $role,
+            'specialty' => $u->specialty ?: ($role === 'therapist' ? 'General Wellness & Spa' : 'Front Desk Coordinator'),
+            'status'    => $u->status ?? 'active',
+            'joined'    => $u->created_at?->format('Y-m-d'),
+            'commRate'  => $role === 'therapist' ? 40 : null,
+            'has_custom_permissions' => ! is_null($u->custom_permissions),
+            'custom_permissions'     => $u->custom_permissions,
+            'effective_permissions'  => $u->getEffectivePermissions(),
+        ];
+    }
+
+    /** A therapist or staff account, or null (admins and clients are never touched here). */
+    private function teamMember($id): ?User
+    {
+        $user = User::with('roles')->find($id);
+
+        return $user && $user->hasAnyRole(['therapist', 'staff']) && ! $user->hasRole('admin') ? $user : null;
+    }
+
+    /** Open bookings a therapist is assigned to (as one count per booking). */
+    private function openBookingsOf(User $user): int
+    {
+        return Appointment::where('therapist_id', $user->id)
+            ->whereIn('status', SessionWindow::BLOCKING)
+            ->get(['id', 'booking_group_id'])
+            ->groupBy(fn ($a) => SessionWindow::key($a))
+            ->count();
+    }
+
+    /** @return array<string, mixed> */
+    private function teamRules(?int $ignoreId, bool $passwordRequired): array
+    {
+        return [
+            'name'      => ['required', 'string', 'min:2', 'max:100', 'regex:' . self::PERSON_NAME],
+            'email'     => ['required', 'email:rfc', 'max:150', Rule::unique('users', 'email')->ignore($ignoreId)],
+            'phone'     => ['nullable', 'string', 'regex:' . self::PH_MOBILE],
+            'role'      => ['required', 'string', 'in:therapist,staff'],
+            'specialty' => ['nullable', 'string', 'max:150'],
+            'status'    => ['required', 'string', 'in:active,inactive'],
+            'password'  => [$passwordRequired ? 'required' : 'nullable', 'string', 'confirmed', 'max:128',
+                \Illuminate\Validation\Rules\Password::min(8)->mixedCase()->numbers()],
+        ];
+    }
+
+    private function prepareTeamRequest(Request $request): ?JsonResponse
+    {
+        if (strtolower((string) $request->input('role', '')) === 'admin') {
+            return response()->json([
+                'message' => 'Administrator accounts cannot be created or assigned here.',
+                'errors'  => ['role' => ['Choose Therapist or Staff Coordinator.']],
+            ], 422);
+        }
+        if ($request->filled('confirmPassword') && ! $request->filled('password_confirmation')) {
+            $request->merge(['password_confirmation' => $request->input('confirmPassword')]);
+        }
+        if ($request->input('password') === '') {
+            $request->merge(['password' => null]);
+        }
+        $this->normalizePerson($request);
+
+        return null;
+    }
+
+    public function storeTeamMember(Request $request)
+    {
+        if ($blocked = $this->prepareTeamRequest($request)) {
+            return $blocked;
+        }
+        $validated = $request->validate($this->teamRules(null, true), $this->personMessages() + [
+            'role.in' => 'Choose Therapist or Staff Coordinator.',
+        ]);
+
+        $user = DB::transaction(function () use ($validated) {
+            $user = User::create([
+                'name'      => $validated['name'],
+                'email'     => $validated['email'],
+                'phone'     => $validated['phone'] ?? null,
+                'specialty' => $validated['specialty'] ?? null,
+                'status'    => $validated['status'],
+                'password'  => Hash::make($validated['password']),
+            ]);
+            $user->assignRole($validated['role']);
+
+            return $user;
+        });
+
+        $label = $validated['role'] === 'therapist' ? 'Therapist' : 'Staff Coordinator';
+        AuditLog::log('create', 'User Management', "Created {$label} account {$user->name} ({$user->email})", $this->peopleAudit([
+            'user_id' => $user->id, 'role' => $validated['role'], 'status' => $user->status,
+        ], 'Team Members'));
+
+        return response()->json([
+            'message' => "{$label} account for {$user->name} created.",
+            'user'    => $this->teamPayload($user->fresh('roles')),
         ], 201);
     }
 
-    /**
-     * Update team member.
-     */
     public function updateTeamMember(Request $request, $id)
     {
-        $user = User::findOrFail($id);
-
-        // Security check: ensure target is not an admin
-        if ($user->hasRole('admin')) {
-            return response()->json([
-                'message' => 'Security Policy: Administrator accounts cannot be modified through team member maintenance.',
-            ], 403);
+        $user = $this->teamMember($id);
+        if (! $user) {
+            return response()->json(['message' => 'Team member not found. Only therapist and staff accounts can be edited here.'], 404);
         }
+        if ($blocked = $this->prepareTeamRequest($request)) {
+            return $blocked;
+        }
+        $validated = $request->validate($this->teamRules($user->id, false), $this->personMessages() + [
+            'role.in' => 'Choose Therapist or Staff Coordinator.',
+        ]);
 
-        // Security check: cannot elevate to admin
-        if (strtolower($request->input('role', '')) === 'admin') {
+        $oldRole = $user->roles->first()?->name;
+        $leavingTherapist = $oldRole === 'therapist' && ($validated['role'] !== 'therapist' || $validated['status'] !== 'active');
+        if ($leavingTherapist && ($open = $this->openBookingsOf($user)) > 0) {
             return response()->json([
-                'message' => 'Security Policy: Cannot assign Administrator role.',
-                'errors' => [
-                    'role' => ['Administrator role cannot be assigned here.']
-                ]
+                'message' => "{$user->name} still has {$open} upcoming booking" . ($open === 1 ? '' : 's')
+                    . '. Reassign them to another therapist before changing the role or deactivating this account.',
+                'errors'  => [($validated['role'] !== 'therapist' ? 'role' : 'status') => ['Reassign this therapist’s upcoming bookings first.']],
             ], 422);
         }
 
-        // Bridge confirmPassword to password_confirmation if password is provided
-        if ($request->filled('confirmPassword') && !$request->filled('password_confirmation')) {
-            $request->merge(['password_confirmation' => $request->input('confirmPassword')]);
-        }
+        $passwordChanged = ! empty($validated['password']);
+        DB::transaction(function () use ($user, $validated, $oldRole, $passwordChanged) {
+            $data = [
+                'name'      => $validated['name'],
+                'email'     => $validated['email'],
+                'phone'     => $validated['phone'] ?? null,
+                'specialty' => $validated['specialty'] ?? null,
+                'status'    => $validated['status'],
+            ];
+            if ($passwordChanged) {
+                $data['password'] = Hash::make($validated['password']);
+            }
+            $user->update($data);
 
-        $validated = $request->validate([
-            'name' => 'required|string|min:2|max:100',
-            'email' => 'required|email|max:150|unique:users,email,' . $id,
-            'phone' => ['nullable', 'string', 'max:25', 'regex:/^[0-9+()\- ]{7,25}$/'],
-            'role' => 'required|string|in:therapist,staff',
-            'specialty' => 'nullable|string|max:150',
-            'status' => 'required|string|in:active,inactive',
-            'password' => 'nullable|string|min:8|confirmed',
-        ], [
-            'role.in' => 'Selected role must be either Therapist or Staff Coordinator.',
-            'password.min' => 'Password must be at least 8 characters long.',
-            'password.confirmed' => 'Password confirmation does not match.',
-            'email.unique' => 'This email address is already registered in the system.',
-            'phone.regex' => 'Please enter a valid phone number (e.g., +63 917 123 4567).',
-        ]);
+            if ($oldRole !== $validated['role']) {
+                $user->syncRoles([$validated['role']]);
+                if ($oldRole === 'therapist') {
+                    TherapistAvailability::where('therapist_id', $user->id)->delete();
+                }
+            }
+            // A deactivated account or a new password signs the person out everywhere.
+            if ($validated['status'] !== 'active' || $passwordChanged) {
+                $user->tokens()->delete();
+            }
+        });
 
-        $updateData = [
-            'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
-            'phone' => !empty($validated['phone']) ? trim($validated['phone']) : null,
-            'specialty' => !empty($validated['specialty']) ? trim($validated['specialty']) : null,
-            'status' => $validated['status'],
-        ];
-
-        if (!empty($validated['password'])) {
-            $updateData['password'] = \Illuminate\Support\Facades\Hash::make($validated['password']);
-        }
-
-        $user->update($updateData);
-        $user->syncRoles([$validated['role']]);
-
-        AuditLog::log('update', 'User Management', "Admin updated team member #{$user->id}: {$user->name}", [
-            'actor' => auth()->user()?->name ?? 'System Admin',
-            'actor_role' => 'admin',
-            'module' => 'Team Members',
-            'severity' => 'info',
-            'metadata' => [
-                'user_id' => $user->id,
-                'role' => $validated['role'],
-                'status' => $user->status,
-            ]
-        ]);
+        AuditLog::log('update', 'User Management', "Updated team member {$user->name} (#{$user->id})", $this->peopleAudit([
+            'user_id' => $user->id, 'role' => $validated['role'], 'previous_role' => $oldRole,
+            'status' => $validated['status'], 'password_changed' => $passwordChanged,
+        ], 'Team Members'));
 
         return response()->json([
-            'message' => 'Team member profile updated successfully',
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'phone' => $user->phone ?? '',
-                'role' => $validated['role'],
-                'specialty' => $user->specialty ?: ($validated['role'] === 'therapist' ? 'General Wellness & Spa' : 'Front Desk Coordinator'),
-                'status' => $user->status,
-                'joined' => $user->created_at->format('Y-m-d'),
-                'commRate' => $validated['role'] === 'therapist' ? 40 : null,
-            ]
+            'message' => "{$user->name}'s profile was updated.",
+            'user'    => $this->teamPayload($user->fresh('roles')),
         ]);
     }
 
-    /**
-     * Toggle team member status (active / inactive).
-     */
     public function toggleTeamMemberStatus($id)
     {
-        $user = User::findOrFail($id);
-        if ($user->hasRole('admin')) {
-            return response()->json(['message' => 'Cannot alter administrator status.'], 403);
+        $user = $this->teamMember($id);
+        if (! $user) {
+            return response()->json(['message' => 'Team member not found.'], 404);
         }
 
-        $nextStatus = ($user->status === 'active') ? 'inactive' : 'active';
-        $user->status = $nextStatus;
-        $user->save();
+        $next = ($user->status ?? 'active') === 'active' ? 'inactive' : 'active';
+        if ($next === 'inactive' && $user->hasRole('therapist') && ($open = $this->openBookingsOf($user)) > 0) {
+            return response()->json([
+                'message' => "{$user->name} still has {$open} upcoming booking" . ($open === 1 ? '' : 's') . '. Reassign them before deactivating this account.',
+            ], 422);
+        }
 
-        AuditLog::log('update', 'User Management', "Admin changed status of #{$user->id} ({$user->name}) to {$nextStatus}", [
-            'actor' => auth()->user()?->name ?? 'System Admin',
-            'actor_role' => 'admin',
-            'module' => 'Team Members',
-            'severity' => 'info',
-        ]);
+        DB::transaction(function () use ($user, $next) {
+            $user->status = $next;
+            $user->save();
+            if ($next === 'inactive') {
+                $user->tokens()->delete();
+            }
+        });
+
+        AuditLog::log('update', 'User Management', ($next === 'active' ? 'Activated' : 'Deactivated') . " {$user->name} (#{$user->id})", $this->peopleAudit([
+            'user_id' => $user->id, 'status' => $next,
+        ], 'Team Members', $next === 'inactive' ? 'warning' : 'info'));
 
         return response()->json([
-            'message' => "User status set to {$nextStatus}",
-            'status' => $nextStatus
+            'message' => $next === 'active' ? "{$user->name} can sign in again." : "{$user->name} is deactivated and has been signed out.",
+            'status'  => $next,
         ]);
     }
 
     /**
-     * Delete team member account.
+     * Give a team member a new random temporary password (shown once to the admin)
+     * and sign them out everywhere.
+     */
+    public function resetTeamMemberPassword($id)
+    {
+        $user = $this->teamMember($id);
+        if (! $user) {
+            return response()->json(['message' => 'Team member not found.'], 404);
+        }
+
+        // Readable but strong: e.g. Cozy-7Kp4-Xm2Q-9tWb
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+        $chunk = fn () => collect(range(1, 4))->map(fn () => $alphabet[random_int(0, strlen($alphabet) - 1)])->implode('');
+        do {
+            $temp = 'Cozy-' . $chunk() . '-' . $chunk() . '-' . random_int(10, 99);
+        } while (! preg_match('/[a-z]/', $temp) || ! preg_match('/[A-Z]/', $temp));
+
+        DB::transaction(function () use ($user, $temp) {
+            $user->password = Hash::make($temp);
+            $user->save();
+            $user->tokens()->delete();
+        });
+
+        AuditLog::log('update', 'User Management', "Reset the password of {$user->name} (#{$user->id})", $this->peopleAudit([
+            'user_id' => $user->id,
+        ], 'Team Members', 'warning'));
+
+        return response()->json([
+            'message'            => "New temporary password for {$user->name}. Share it privately — it is shown only once.",
+            'temporary_password' => $temp,
+        ]);
+    }
+
+    /**
+     * Delete a team member. Refused while a therapist has upcoming bookings, or when
+     * they have any booking history (deactivate instead, so history keeps their name).
      */
     public function deleteTeamMember($id)
     {
-        $user = User::findOrFail($id);
-        if ($user->hasRole('admin')) {
-            return response()->json(['message' => 'Administrator accounts cannot be deleted.'], 403);
+        $user = $this->teamMember($id);
+        if (! $user) {
+            return response()->json(['message' => 'Team member not found. Admin and client accounts cannot be deleted here.'], 404);
+        }
+        if ((int) $user->id === (int) auth()->id()) {
+            return response()->json(['message' => 'You cannot delete your own account.'], 422);
         }
 
-        $userName = $user->name;
-        $user->tokens()->delete();
-        $user->delete();
+        if (($open = $this->openBookingsOf($user)) > 0) {
+            return response()->json([
+                'message' => "{$user->name} still has {$open} upcoming booking" . ($open === 1 ? '' : 's') . '. Reassign them before removing this account.',
+            ], 422);
+        }
+        if (Appointment::where('therapist_id', $user->id)->exists()) {
+            return response()->json([
+                'message' => "{$user->name} has past treatments on record. Deactivate the account instead so the booking history keeps their name.",
+            ], 422);
+        }
 
-        AuditLog::log('delete', 'User Management', "Admin removed team member: {$userName} (#{$id})", [
-            'actor' => auth()->user()?->name ?? 'System Admin',
+        $name = $user->name;
+        DB::transaction(function () use ($user) {
+            $user->tokens()->delete();
+            TherapistAvailability::where('therapist_id', $user->id)->delete();
+            $user->syncRoles([]);
+            $user->delete();
+        });
+
+        AuditLog::log('delete', 'User Management', "Removed team member {$name} (#{$id})", $this->peopleAudit(['user_id' => (int) $id], 'Team Members', 'warning'));
+
+        return response()->json(['message' => "{$name} was removed."]);
+    }
+
+    private function peopleAudit(array $metadata, string $module, string $severity = 'info'): array
+    {
+        return [
+            'actor'      => auth()->user()->name ?? 'System Admin',
             'actor_role' => 'admin',
-            'module' => 'Team Members',
-            'severity' => 'warning',
-        ]);
-
-        return response()->json([
-            'message' => "Team member {$userName} removed successfully"
-        ]);
+            'module'     => $module,
+            'severity'   => $severity,
+            'metadata'   => $metadata,
+        ];
     }
 }
 

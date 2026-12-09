@@ -102,6 +102,24 @@ class AuthController extends Controller
             ], 401);
         }
 
+        // A deactivated team account may not sign in.
+        if (($existingUser->status ?? 'active') !== 'active') {
+            AuditLog::log('login', 'Authentication', "Blocked sign-in of deactivated account '{$email}'", [
+                'actor' => $email,
+                'actor_role' => $existingUser->getRoleNames()->first() ?? 'guest',
+                'module' => 'Auth',
+                'ip' => $request->ip(),
+                'severity' => 'warning',
+                'metadata' => ['status' => 'blocked', 'reason' => 'account_inactive'],
+            ]);
+
+            return response()->json([
+                'message' => 'This account has been deactivated. Please contact the salon administrator.',
+                'errors' => ['email' => ['This account has been deactivated.']],
+                'field' => 'email',
+            ], 403);
+        }
+
         // Credentials are valid — establish the session.
         Auth::login($existingUser);
 

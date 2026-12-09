@@ -459,11 +459,12 @@ class PaymentController extends Controller
     private function markPaid(array $ids, string $method, Carbon $paidAt, ?string $sessionId, ?int $paidCents): int
     {
         return DB::transaction(function () use ($ids, $method, $paidAt, $sessionId, $paidCents) {
+            /** @var \Illuminate\Database\Eloquent\Collection<int, Appointment> $rows */
             $rows = Appointment::with('service')
                 ->whereIn('id', $ids)
                 ->lockForUpdate()
-                ->get()
-                ->reject(fn (Appointment $a) => $a->payment_status === 'paid');
+                ->get();
+            $rows = $rows->reject(fn (Appointment $a) => $a->payment_status === 'paid');
 
             if ($rows->isEmpty()) {
                 return 0; // already settled — webhook and verify can both arrive

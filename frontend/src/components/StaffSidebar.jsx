@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Calendar, Users, ChevronDown,
   LogOut, Search, Moon, Sun, X, Home, ChevronLeft,
-  CalendarDays, Clock, UserCheck, Activity,
+  Clock, UserCheck, Inbox, History,
   FileText, Loader2,
 } from 'lucide-react';
 import ConfirmModal from './ui/ConfirmModal';
@@ -21,32 +21,30 @@ const MENU = [
     subs: [],
   },
   {
-    title: 'Therapist Management',
-    icon: Users,
-    path: null,
-    basePath: '/staff/therapists',
-    subs: [
-      { label: 'Schedule Coordinator', tab: 'schedule',     path: '/staff/therapists' },
-      { label: 'Availability Calendar', tab: 'availability', path: '/staff/therapists' },
-    ],
-  },
-  {
-    title: 'Bookings Overview',
+    title: 'Bookings',
     icon: Calendar,
     path: null,
     basePath: '/staff/appointments',
     subs: [
-      { label: "Today's Bookings",   tab: 'today',    path: '/staff/appointments' },
-      { label: 'Upcoming Bookings',  tab: 'upcoming', path: '/staff/appointments' },
+      { label: 'Needs action', tab: 'attention', path: '/staff/appointments' },
+      { label: 'Today',        tab: 'today',     path: '/staff/appointments' },
+      { label: 'Upcoming',     tab: 'upcoming',  path: '/staff/appointments' },
+      { label: 'History',      tab: 'history',   path: '/staff/appointments' },
     ],
+  },
+  {
+    title: 'Duty roster',
+    icon: Users,
+    path: '/staff/therapists',
+    subs: [],
   },
 ];
 
 const SUB_ICON = {
-  schedule: CalendarDays,
-  availability: Activity,
+  attention: Inbox,
   today: Clock,
   upcoming: UserCheck,
+  history: History,
 };
 
 /* ── Colour tokens (same system as admin Sidebar) ────────────────── */

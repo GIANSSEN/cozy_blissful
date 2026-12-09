@@ -112,11 +112,11 @@ class ClientController extends Controller
         });
 
         // Fetch therapist list
-        $therapists = User::role('therapist')->get()->map(function ($t) {
+        $therapists = User::role('therapist')->active()->orderBy('name')->get()->map(function ($t) {
             return [
                 'id' => $t->id,
                 'name' => $t->name,
-                'specialty' => 'Spa Professional',
+                'specialty' => $t->specialty ?: 'Spa Professional',
             ];
         });
 
@@ -186,18 +186,16 @@ class ClientController extends Controller
             ]));
         }
 
-        // Determine working therapists for this date (cached — roster changes slowly)
-        $workingTherapistsCacheKey = "working_therapists:{$dateString}";
-        $workingTherapists = Cache::remember($workingTherapistsCacheKey, 3600, function () use ($dateString) {
-            return User::role('therapist')
-                ->whereHas('availabilities', fn($q) => $q->where('date', $dateString))
-                ->pluck('id')
-                ->toArray();
-        });
+        // Therapists on duty this date. Not cached: the roster can change at any moment
+        // (staff/therapist duty toggles) and a stale roster would over- or under-book.
+        $workingTherapists = User::role('therapist')->active()
+            ->whereHas('availabilities', fn($q) => $q->whereDate('date', $dateString))
+            ->pluck('id')
+            ->toArray();
 
         if (empty($workingTherapists)) {
             // Fallback: all active therapists count toward capacity (concierge matching)
-            $workingTherapists = User::role('therapist')->pluck('id')->toArray();
+            $workingTherapists = User::role('therapist')->active()->pluck('id')->toArray();
         }
 
         $salonCapacity = max(1, count($workingTherapists));
@@ -384,6 +382,13 @@ class ClientController extends Controller
             return response()->json([
                 'message' => 'Your visit must fit within salon hours (9:00 AM – 9:00 PM). Please pick an earlier slot or remove a treatment.',
                 'errors' => ['datetime' => ['Outside operating hours.']],
+            ], 422);
+        }
+
+        if ($request->filled('therapist_id') && ! User::role('therapist')->active()->whereKey((int) $request->therapist_id)->exists()) {
+            return response()->json([
+                'message' => 'The selected specialist is not available. Please choose another specialist or Any Specialist.',
+                'errors' => ['therapist_id' => ['This specialist is not available.']],
             ], 422);
         }
 
@@ -659,6 +664,13 @@ class ClientController extends Controller
         $duration = $appt->booking_group_id
             ? (int) Appointment::where('booking_group_id', $appt->booking_group_id)->with('service')->get()->sum(fn($a) => (int) ($a->service->duration ?? 60))
             : ($appt->service ? (int) $appt->service->duration : 60);
+
+        if ($request->filled('therapist_id') && ! User::role('therapist')->active()->whereKey((int) $request->therapist_id)->exists()) {
+            return response()->json([
+                'message' => 'The selected specialist is not available. Please choose another specialist or Any Specialist.',
+                'errors' => ['therapist_id' => ['This specialist is not available.']],
+            ], 422);
+        }
 
         $targetTherapistId = $request->has('therapist_id') ? $request->therapist_id : $appt->therapist_id;
 

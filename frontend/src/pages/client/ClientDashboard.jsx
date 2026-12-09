@@ -6,6 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { useCart } from '../../context/CartContext';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import PaymentModal from '../../components/payment/PaymentModal';
+import { formatSchedule } from '../../api/paymongo';
 import RoleIdentityBadge from '../../components/profile/RoleIdentityBadge';
 import ProfileMenu from '../../components/profile/ProfileMenu';
 import ProfileModal from '../../components/profile/ProfileModal';
@@ -1281,7 +1282,7 @@ const ConfirmationStep = ({ booking, onDone, onPayOnline }) => {
           {isCash ? (
             <>Your visit with {services.length} treatment{services.length > 1 ? 's' : ''} is registered under one booking reference. <strong className="text-emerald-900">No online payment needed</strong> — pay {formattedTotalPrice || 'in cash'} at the counter after your session.</>
           ) : (
-            <>Your visit with {services.length} treatment{services.length > 1 ? 's' : ''} is registered under one booking reference with <strong className="text-emerald-900">{methodName}</strong>. Complete payment below to secure your slot — or pay at the counter on arrival.</>
+            <>Your visit with {services.length} treatment{services.length > 1 ? 's' : ''} is booked. Pay {formattedTotalPrice || 'your total'} now with <strong className="text-emerald-900">{methodName}</strong> in about a minute — or pay at the counter on your visit. Your slot is kept either way.</>
           )}
         </p>
       </div>
@@ -1309,7 +1310,7 @@ const ConfirmationStep = ({ booking, onDone, onPayOnline }) => {
               </div>
             </div>
           ))}
-          <p className="text-xs text-slate-500 mt-0.5 break-words tabular-nums">{booking?.datetime}</p>
+          <p className="text-xs text-slate-500 mt-0.5 break-words tabular-nums">{formatSchedule(booking?.datetime) || booking?.datetime}</p>
         </div>
 
         {formattedTotalPrice && (
@@ -1353,7 +1354,7 @@ const ConfirmationStep = ({ booking, onDone, onPayOnline }) => {
 
         <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[10px] font-bold text-emerald-800">
           <UserCheck className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" />
-          <span>{booking?.service_type === 'home_service' ? 'Licensed Specialist assigned and dispatched to your address' : 'Specialist assigned upon salon arrival'}</span>
+          <span>{booking?.service_type === 'home_service' ? 'We’ll confirm your therapist before the visit' : 'Your therapist is assigned when we confirm the booking'}</span>
         </div>
       </div>
 
@@ -1399,7 +1400,7 @@ const ConfirmationStep = ({ booking, onDone, onPayOnline }) => {
             }}
           >
             <Wallet className="w-4 h-4 text-[#041e16] flex-shrink-0" />
-            <span className="text-center leading-snug">Pay {formattedTotalPrice || ''} Online with {methodName} Now</span>
+            <span className="text-center leading-snug">Pay {formattedTotalPrice || ''} now</span>
             <ChevronRight className="w-4 h-4 text-[#041e16]/80 flex-shrink-0" />
           </motion.button>
 
@@ -1410,7 +1411,7 @@ const ConfirmationStep = ({ booking, onDone, onPayOnline }) => {
             whileTap={{ scale: 0.98 }}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 sm:px-6 text-slate-700 font-bold rounded-2xl text-xs transition-all duration-200 cursor-pointer border border-slate-200 bg-white hover:bg-slate-50 min-h-[48px]"
           >
-            <span className="text-center leading-snug">I&apos;ll Pay at the Counter Instead</span>
+            <span className="text-center leading-snug">Pay later at the counter</span>
           </motion.button>
         </div>
       )}

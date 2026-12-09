@@ -382,13 +382,10 @@ export default function AdminSettings() {
     const errs = validator(draft);
     setErr(errs);
     if (Object.keys(errs).length) { toast('Fix the highlighted fields before saving.', 'error'); return; }
-    setSaving(true);
-    await new Promise(r => setTimeout(r, 400));
-    setSaving(false);
     const next = { ...saved, [section]: draft };
     setSaved(next);
     persist(next);
-    toast('Settings saved.');
+    toast('Saved on this computer.');
   };
 
   const resetSection = (section) => {
@@ -415,6 +412,14 @@ export default function AdminSettings() {
       <MotionConfig reducedMotion="user">
         <div className="space-y-5 pb-10">
           <Toasts toasts={toasts} />
+
+          <div role="note" className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-200">
+            <Info className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+            <p>
+              These settings are saved on <strong>this computer only</strong> and are not yet read by the booking system.
+              Live rules (opening hours 9 AM – 9 PM, 30-minute slots, payment methods, password rules) are set on the server.
+            </p>
+          </div>
 
           {lastSavedAt && (
             <p className="flex items-center gap-1.5 text-[11px] text-slate-500" role="status">

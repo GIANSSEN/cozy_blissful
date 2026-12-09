@@ -61,6 +61,12 @@ class User extends Authenticatable
      *
      * @return array<string>
      */
+    /** Accounts that may work / sign in (status 'active'; older rows without a status count as active). */
+    public function scopeActive($query)
+    {
+        return $query->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'active'));
+    }
+
     public function getEffectivePermissions(): array
     {
         if ($this->hasRole('admin')) {

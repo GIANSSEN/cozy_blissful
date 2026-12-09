@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\API;
 
+use App\Http\Controllers\Concerns\HandlesBookingGroups;
 use App\Http\Controllers\Controller;
 use App\Mail\BookingApprovedMail;
 use App\Models\Appointment;
@@ -35,6 +36,8 @@ use Illuminate\Support\Facades\Mail;
  */
 class StaffController extends Controller
 {
+    use HandlesBookingGroups;
+
     private const MAX_DUTY_DAYS_AHEAD = 90;
     private const PAY_METHODS = ['cash', 'gcash', 'maya', 'qrph'];
     private const METHOD_LABEL = ['cash' => 'Cash', 'gcash' => 'GCash', 'maya' => 'Maya', 'qrph' => 'QR Ph', 'online' => 'Online'];
@@ -784,19 +787,6 @@ class StaffController extends Controller
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private function lockedBooking($id): ?Collection
-    {
-        $first = Appointment::whereKey((int) $id)->first();
-        if (! $first) {
-            return null;
-        }
-        $query = $first->booking_group_id
-            ? Appointment::where('booking_group_id', $first->booking_group_id)
-            : Appointment::whereKey($first->id);
-
-        return $query->with(['service', 'client', 'therapist'])->orderBy('id')->lockForUpdate()->get();
-    }
-
     private function bookingOr404($id): Collection|JsonResponse
     {
         $first = Appointment::find((int) $id);
@@ -804,11 +794,6 @@ class StaffController extends Controller
         return $first
             ? SessionWindow::rowsOf($first, ['service', 'client', 'therapist'])
             : response()->json(['message' => 'Booking not found.'], 404);
-    }
-
-    private function fresh(Collection $rows): Collection
-    {
-        return Appointment::with(['service', 'client', 'therapist'])->whereIn('id', $rows->pluck('id'))->orderBy('id')->get();
     }
 
     /** Why a booking can't move to $start, or null if it can. */
@@ -833,7 +818,7 @@ class StaffController extends Controller
             return null;
         }
 
-        $working = User::role('therapist')->whereHas('availabilities', fn ($q) => $q->whereDate('date', $start->toDateString()))->count();
+        $working = User::role('therapist')->active()->whereHas('availabilities', fn ($q) => $q->whereDate('date', $start->toDateString()))->count();
         if ($working === 0) {
             return 'No therapist on duty';
         }
@@ -858,33 +843,6 @@ class StaffController extends Controller
         return SessionWindow::sessions(Appointment::where('therapist_id', $therapistId)->whereIn('status', SessionWindow::BLOCKING)->onDate($date))->count();
     }
 
-    private function mailApproved(Collection $rows): void
-    {
-        $first = $rows->first();
-        if (! $first->client?->email || BookingGroup::alreadyMailed($first)) {
-            return;
-        }
-        try {
-            Mail::to($first->client->email)->queue(new BookingApprovedMail($rows->reject(fn ($a) => $a->status === 'Cancelled')->values()));
-            BookingGroup::markMailed($first);
-        } catch (\Throwable $e) {
-            Log::error('Failed to send booking approved email: ' . $e->getMessage());
-        }
-    }
-
-    private function fail(string $message, ?string $field = null, int $code = 422): JsonResponse
-    {
-        return response()->json(array_filter([
-            'message' => $message,
-            'errors'  => $field ? [$field => [$message]] : null,
-        ]), $code);
-    }
-
-    private function ref(Appointment $a): string
-    {
-        return '#' . str_pad((string) $a->id, 5, '0', STR_PAD_LEFT);
-    }
-
     private function auditMeta(array $metadata = [], array $overrides = []): array
     {
         return $overrides + [
@@ -897,28 +855,6 @@ class StaffController extends Controller
     }
 
     private const CONTACT_MARKER = '[Billing & Contact Info]';
-
-    /** Add a line the client can read (above the internal contact block). */
-    private static function withVisibleNote(?string $notes, string $line): string
-    {
-        $notes = (string) $notes;
-        $pos = strpos($notes, self::CONTACT_MARKER);
-        if ($pos === false) {
-            return trim($notes . "\n" . $line);
-        }
-
-        return trim(rtrim(substr($notes, 0, $pos)) . "\n" . $line) . "\n\n" . substr($notes, $pos);
-    }
-
-    /** Add a desk-only line (below the contact block, which clients never see). */
-    private static function withInternalNote(?string $notes, string $line): string
-    {
-        $notes = (string) $notes;
-
-        return str_contains($notes, self::CONTACT_MARKER)
-            ? $notes . "\n" . $line
-            : trim($notes . "\n\n" . self::CONTACT_MARKER . "\n" . $line);
-    }
 
     /** [client-written notes, contact fields] */
     private static function splitNotes(string $notes): array

@@ -14,8 +14,8 @@ import ConfirmModal from '../../components/ui/ConfirmModal';
 /* ── Staff Search Index ──────────────────────────────────────────── */
 const STAFF_SEARCH_INDEX = [
   { label: 'Staff Dashboard', desc: 'Daily Overview & Operations', path: '/staff/dashboard', category: 'Pages' },
-  { label: 'Manage Bookings', desc: 'Bookings & Client Scheduling', path: '/staff/appointments', category: 'Pages' },
-  { label: 'Therapist Schedules', desc: 'Availability & Roster Management', path: '/staff/therapists', category: 'Pages' },
+  { label: 'Bookings', desc: 'Approve, assign, reschedule, settle', path: '/staff/appointments?tab=attention', category: 'Pages' },
+  { label: 'Duty roster', desc: 'Who works which day', path: '/staff/therapists', category: 'Pages' },
 ];
 
 /**

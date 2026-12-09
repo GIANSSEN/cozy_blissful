@@ -1,320 +1,171 @@
-import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Users, RefreshCw, Loader2, AlertTriangle, Search, Lock } from 'lucide-react';
 import API from '../../api/axios';
 import StaffLayout from './StaffLayout';
-import LoadingSpinner from '../../components/LoadingSpinner';
 import { useToast } from '../../context/ToastContext';
-import {
-  Users, CalendarDays, Activity, Check, AlertCircle,
-  UserCheck, Clock, RefreshCw
-} from 'lucide-react';
+import { Panel, Btn, apiError, ymd } from '../../components/staff/staffUi';
 
-const ClayCard = ({ children, className = '', style = {}, ...props }) => (
-  <div
-    className={`rounded-3xl ${className}`}
-    style={{
-      background: 'linear-gradient(145deg,#fdfcfa 0%,#f5f0e8 100%)',
-      boxShadow: '16px 16px 32px #eae6df, -16px -16px 32px #ffffff, inset 4px 4px 8px rgba(255,255,255,0.8), inset -4px -4px 8px rgba(0,0,0,0.03)',
-      border: '1px solid rgba(255,255,255,0.8)',
-      ...style,
-    }}
-    {...props}
-  >
-    {children}
-  </div>
-);
+const DAYS = 14;
 
-const formatDateString = (dateObj) => {
-  const year = dateObj.getFullYear();
-  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const day = String(dateObj.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const TABS = [
-  { id: 'schedule',     label: 'Schedule Coordinator', icon: CalendarDays },
-  { id: 'availability', label: 'Availability Calendar',  icon: Activity },
-];
-
+/**
+ * Duty roster: therapists × next 14 days. Tap a cell to put a therapist on or
+ * off duty. Days with bookings can't be switched off (reassign first).
+ */
 const StaffTherapists = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') || 'schedule';
-
   const { toast } = useToast();
-  const [therapists, setTherapists] = useState([]);
-  const [selectedTherapistId, setSelectedTherapistId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
-  const loadTherapists = async (silent = false) => {
-    if (!silent) setLoading(true); else setRefreshing(true);
+  const [therapists, setTherapists] = useState(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState({});
+  const [refreshing, setRefreshing] = useState(false);
+  const [query, setQuery] = useState('');
+
+  const days = useMemo(() => Array.from({ length: DAYS }, (_, i) => {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + i);
+    return d;
+  }), []);
+  const today = ymd(days[0]);
+
+  const load = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
     try {
-      const res = await API.get('/staff/therapists');
-      const list = res.data.therapists || [];
-      setTherapists(list);
-      if (list.length > 0 && !selectedTherapistId) setSelectedTherapistId(list[0].id);
-    } catch {
-      toast.error('Failed to load therapists.');
+      const r = await API.get('/staff/therapists', { params: { days: DAYS }, skipCache: true });
+      setTherapists(r.data.therapists || []);
+      setError('');
+    } catch (e) {
+      const msg = apiError(e, 'Couldn’t load the roster.');
+      setError(msg);
+      if (manual) toastRef.current.error(msg);
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
-  useEffect(() => { loadTherapists(); }, []);
+  useEffect(() => { load(); }, [load]);
 
-  const toggleAvailability = async (therapistId, dateStr) => {
+  const toggle = async (t, date) => {
+    const key = `${t.id}|${date}`;
+    if (pending[key]) return;
+    const on = t.availabilities.includes(date);
+    if (on && t.booked_days?.[date]) {
+      toast.warning(`${t.name} has ${t.booked_days[date]} booking${t.booked_days[date] > 1 ? 's' : ''} that day. Reassign ${t.booked_days[date] > 1 ? 'them' : 'it'} first.`);
+      return;
+    }
+    if (!on && !t.active) {
+      toast.warning(`${t.name}'s account is inactive.`);
+      return;
+    }
+    setPending((p) => ({ ...p, [key]: true }));
+    // Optimistic update; rolled back on error.
+    const flip = (list, add) => (add ? [...list, date] : list.filter((d) => d !== date));
+    setTherapists((list) => list.map((x) => (x.id === t.id ? { ...x, availabilities: flip(x.availabilities, !on) } : x)));
     try {
-      const res = await API.post('/staff/availability/toggle', { therapist_id: therapistId, date: dateStr });
-      setTherapists(prev => prev.map(t => {
-        if (t.id === therapistId) {
-          const updated = res.data.available
-            ? [...t.availabilities, dateStr]
-            : t.availabilities.filter(d => d !== dateStr);
-          return { ...t, availabilities: updated };
-        }
-        return t;
-      }));
-      toast.success(res.data.message || 'Schedule updated.');
-    } catch {
-      toast.error('Failed to update schedule.');
+      const r = await API.post('/staff/availability/toggle', { therapist_id: t.id, date, available: !on });
+      toast[r.data.available ? 'success' : 'info'](r.data.message);
+    } catch (e) {
+      setTherapists((list) => list.map((x) => (x.id === t.id ? { ...x, availabilities: flip(x.availabilities, on) } : x)));
+      toast.error(apiError(e, 'Couldn’t update duty.'));
+    } finally {
+      setPending((p) => { const n = { ...p }; delete n[key]; return n; });
     }
   };
 
-  const getNextDays = (count = 7) => {
-    const list = [];
-    const today = new Date();
-    for (let i = 0; i < count; i++) {
-      const day = new Date();
-      day.setDate(today.getDate() + i);
-      list.push(day);
-    }
-    return list;
-  };
-
-  const nextDays = getNextDays(7);
-  const nextTwoWeeks = getNextDays(14);
-  const selectedTherapist = therapists.find(t => t.id === Number(selectedTherapistId));
+  const shown = (therapists || []).filter((t) => !query.trim() || t.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const onDutyCount = (date) => (therapists || []).filter((t) => t.availabilities.includes(date)).length;
 
   return (
-    <StaffLayout
-      title="Therapist Management"
-      subtitle={TABS.find(t => t.id === activeTab)?.label}
-      icon={Users}
-    >
-      <div className="space-y-6">
-        {/* Tab switcher */}
-        <div className="flex items-center gap-2 p-1 rounded-2xl w-fit"
-          style={{ background: 'linear-gradient(145deg,#eae6df,#f5f0e8)', boxShadow: 'inset 3px 3px 8px #d5d0c9, inset -3px -3px 8px #ffffff' }}>
-          {TABS.map(tab => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button key={tab.id}
-                onClick={() => setSearchParams({ tab: tab.id })}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all duration-200"
-                style={active
-                  ? { background: 'linear-gradient(135deg,#062c22,#0a3d30)', color: '#fff', boxShadow: '4px 4px 10px rgba(6,44,34,0.25)' }
-                  : { background: 'transparent', color: '#64748b' }
-                }>
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
-          <button onClick={() => loadTherapists(true)} disabled={refreshing}
-            className="px-3 py-2.5 rounded-xl text-xs font-bold transition-all"
-            style={{ background: 'transparent', color: '#94a3b8' }}
-            title="Refresh">
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          </button>
+    <StaffLayout title="Duty roster" subtitle="Who works which day" icon={Users}>
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xl">
+            Tap a day to put a therapist on or off duty. Clients can only be assigned to therapists who are on duty.
+            Days with <span className="font-bold text-amber-700 dark:text-amber-300">bookings</span> are locked on — reassign those bookings first.
+          </p>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={60} placeholder="Find therapist" aria-label="Find therapist"
+                className="pl-9 pr-3 py-2.5 rounded-xl text-xs bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-44" />
+            </div>
+            <Btn tone="ghost" onClick={() => load(true)} busy={refreshing} aria-label="Refresh"><RefreshCw className="w-3.5 h-3.5" /></Btn>
+          </div>
         </div>
 
-        {loading ? (
-          <LoadingSpinner />
-        ) : (
-          <>
-            {/* ── Schedule Coordinator Tab ── */}
-            {activeTab === 'schedule' && (
-              <div className="space-y-6">
-                <ClayCard className="p-6 space-y-5">
-                  <div className="space-y-2">
-                    <label className="block text-[10px] font-bold tracking-widest uppercase text-slate-400">
-                      Select Therapist to Edit Schedule
-                    </label>
-                    <select value={selectedTherapistId} onChange={e => setSelectedTherapistId(e.target.value)}
-                      className="w-full text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-800"
-                      style={{ boxShadow: 'inset 2px 2px 5px #ece8e0, inset -2px -2px 5px #ffffff' }}>
-                      {therapists.map(t => (
-                        <option key={t.id} value={t.id}>{t.name} — {t.specialty}</option>
-                      ))}
-                    </select>
-                  </div>
+        {error && !therapists && (
+          <Panel className="p-6 text-center space-y-3">
+            <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
+            <p className="text-sm font-bold">{error}</p>
+            <Btn onClick={() => load(true)}>Try again</Btn>
+          </Panel>
+        )}
 
-                  {selectedTherapist && (
-                    <motion.div key={selectedTherapist.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                      className="space-y-4">
-                      <div className="flex items-center gap-3 p-4 rounded-2xl"
-                        style={{ background: 'linear-gradient(135deg,rgba(6,44,34,0.04),rgba(6,44,34,0.02))', border: '1px solid rgba(6,44,34,0.08)' }}>
-                        <div className="w-10 h-10 rounded-2xl flex items-center justify-center text-sm font-black text-white flex-shrink-0"
-                          style={{ background: 'linear-gradient(135deg,#062c22,#0f5040)' }}>
-                          {selectedTherapist.name.charAt(0)}
-                        </div>
-                        <div>
-                          <p className="font-bold text-slate-800 text-sm">{selectedTherapist.name}</p>
-                          <p className="text-[10px] text-slate-400">{selectedTherapist.specialty} · {selectedTherapist.email}</p>
-                        </div>
-                      </div>
+        {!therapists && !error && <div className="h-72 rounded-3xl bg-white dark:bg-white/5 animate-pulse" />}
 
-                      <p className="text-xs text-slate-500">
-                        Tap any date below to <strong className="text-emerald-800">toggle availability</strong> for this therapist.
-                        Green = available, grey = unavailable.
-                      </p>
-
-                      <div className="grid grid-cols-7 gap-2 text-center">
-                        {nextDays.map((day) => {
-                          const dateStr = formatDateString(day);
-                          const isAvailable = selectedTherapist.availabilities?.includes(dateStr);
-                          return (
-                            <button key={dateStr}
-                              onClick={() => toggleAvailability(selectedTherapist.id, dateStr)}
-                              className="p-2.5 rounded-xl flex flex-col items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95"
-                              style={isAvailable
-                                ? { background: 'linear-gradient(135deg,#062c22,#0a3d30)', color: '#fff', boxShadow: '4px 4px 10px rgba(6,44,34,0.25)' }
-                                : { background: 'linear-gradient(135deg,#fdfcfa,#ece8e0)', color: '#64748b', boxShadow: 'inset 2px 2px 5px #e0dbd3, inset -2px -2px 5px #ffffff' }
-                              }>
-                              <span className="text-[9px] font-semibold opacity-80 uppercase">
-                                {day.toLocaleDateString('en-US', { weekday: 'short' })}
-                              </span>
-                              <span className="text-sm font-black mt-0.5">{day.getDate()}</span>
-                              {isAvailable && <Check className="w-3.5 h-3.5 mt-1 text-emerald-300" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
+        {therapists && (
+          <Panel className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <caption className="sr-only">Therapist duty for the next {DAYS} days</caption>
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-white/5">
+                    <th scope="col" className="sticky left-0 z-10 bg-slate-50 dark:bg-[#1a2232] text-left px-4 py-3 font-black min-w-[170px]">Therapist</th>
+                    {days.map((d) => {
+                      const ds = ymd(d);
+                      return (
+                        <th key={ds} scope="col" className={`px-1 py-2 text-center font-bold min-w-[52px] ${ds === today ? 'text-emerald-800 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                          <span className="block text-[10px] uppercase">{d.toLocaleDateString('en-PH', { weekday: 'short' })}</span>
+                          <span className="block text-sm font-black">{d.getDate()}</span>
+                          <span className="block text-[9px] font-semibold opacity-70">{onDutyCount(ds)} on</span>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                  {shown.length === 0 && (
+                    <tr><td colSpan={DAYS + 1} className="p-8 text-center text-slate-500">{therapists.length ? 'No therapist matches that name.' : 'No therapist accounts yet. Ask an admin to add one.'}</td></tr>
                   )}
-                </ClayCard>
-
-                {/* All Therapists Quick View */}
-                <div>
-                  <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-emerald-800" /> All Therapists Overview
-                  </h3>
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {therapists.map((t, i) => (
-                      <motion.div key={t.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.06 }}>
-                        <ClayCard className="p-4 space-y-3">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-xl flex items-center justify-center text-sm font-black text-white flex-shrink-0"
-                              style={{ background: 'linear-gradient(135deg,#062c22,#0f5040)' }}>
-                              {t.name.charAt(0)}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-bold text-slate-800 text-sm truncate">{t.name}</p>
-                              <p className="text-[10px] text-slate-400 truncate">{t.specialty}</p>
-                            </div>
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {nextDays.slice(0, 7).map(day => {
-                              const dateStr = formatDateString(day);
-                              const isAvail = t.availabilities?.includes(dateStr);
-                              return (
-                                <div key={dateStr}
-                                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[10px] font-bold"
-                                  style={isAvail
-                                    ? { background: 'rgba(6,44,34,0.9)', color: '#fff' }
-                                    : { background: '#f1ede6', color: '#94a3b8' }
-                                  }>
-                                  {day.getDate()}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </ClayCard>
-                      </motion.div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ── Availability Calendar Tab ── */}
-            {activeTab === 'availability' && (
-              <div className="space-y-4">
-                <ClayCard className="p-6 overflow-x-auto">
-                  <div className="min-w-[600px]">
-                    {/* Header row: dates */}
-                    <div className="flex gap-2 mb-4">
-                      <div className="w-40 flex-shrink-0" />
-                      {nextTwoWeeks.map(day => (
-                        <div key={formatDateString(day)}
-                          className="flex-1 min-w-[36px] text-center">
-                          <p className="text-[8px] font-bold text-slate-400 uppercase">
-                            {day.toLocaleDateString('en-US', { weekday: 'short' })}
-                          </p>
-                          <p className="text-[11px] font-black text-slate-700">{day.getDate()}</p>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Therapist rows */}
-                    {therapists.map((t, i) => (
-                      <motion.div key={t.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: i * 0.05 }}
-                        className="flex items-center gap-2 mb-2">
-                        <div className="w-40 flex-shrink-0 flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black text-white flex-shrink-0"
-                            style={{ background: 'linear-gradient(135deg,#062c22,#0f5040)' }}>
-                            {t.name.charAt(0)}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-bold text-slate-700 truncate">{t.name}</p>
-                            <p className="text-[9px] text-slate-400 truncate">{t.specialty}</p>
-                          </div>
-                        </div>
-                        {nextTwoWeeks.map(day => {
-                          const dateStr = formatDateString(day);
-                          const isAvail = t.availabilities?.includes(dateStr);
-                          return (
-                            <button key={dateStr}
-                              onClick={() => toggleAvailability(t.id, dateStr)}
-                              className="flex-1 min-w-[36px] h-9 rounded-lg transition-all duration-200 hover:scale-105 active:scale-95 flex items-center justify-center"
-                              style={isAvail
-                                ? { background: 'linear-gradient(135deg,#062c22,#0a3d30)', boxShadow: '2px 2px 6px rgba(6,44,34,0.2)' }
-                                : { background: '#f1ede6', border: '1px solid rgba(0,0,0,0.04)' }
-                              }
-                              title={`${t.name} – ${dateStr}`}>
-                              {isAvail && <Check className="w-3 h-3 text-emerald-300" />}
+                  {shown.map((t) => (
+                    <tr key={t.id}>
+                      <th scope="row" className="sticky left-0 z-10 bg-white dark:bg-[#151c28] text-left px-4 py-3 font-normal">
+                        <span className="block text-xs font-bold text-slate-900 dark:text-white truncate max-w-[160px]">{t.name}</span>
+                        <span className="block text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[160px]">{t.active ? t.specialty : 'Inactive account'}</span>
+                      </th>
+                      {days.map((d) => {
+                        const ds = ymd(d);
+                        const on = t.availabilities.includes(ds);
+                        const booked = t.booked_days?.[ds] || 0;
+                        const busy = !!pending[`${t.id}|${ds}`];
+                        const label = `${t.name}, ${d.toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric' })}: ${on ? 'on duty' : 'off'}${booked ? `, ${booked} booking${booked > 1 ? 's' : ''}` : ''}`;
+                        return (
+                          <td key={ds} className="p-1 text-center">
+                            <button
+                              type="button" onClick={() => toggle(t, ds)} disabled={busy} aria-pressed={on} aria-label={label} title={label}
+                              className={`relative w-11 h-11 rounded-xl inline-flex items-center justify-center font-black transition cursor-pointer disabled:cursor-wait ${on ? 'bg-[#062c22] text-white hover:bg-[#0a3d30] dark:bg-emerald-700' : 'bg-slate-100 dark:bg-white/5 text-slate-400 hover:bg-emerald-50 dark:hover:bg-white/10'} ${!t.active && !on ? 'opacity-40' : ''}`}
+                            >
+                              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : on ? (booked ? booked : '✓') : '–'}
+                              {on && booked > 0 && <Lock className="absolute top-1 right-1 w-2.5 h-2.5 text-[#e8cc8a]" />}
                             </button>
-                          );
-                        })}
-                      </motion.div>
-                    ))}
-                  </div>
-                </ClayCard>
-
-                {/* Legend */}
-                <div className="flex items-center gap-4 text-xs text-slate-500">
-                  <div className="flex items-center gap-2">
-                    <div className="w-4 h-4 rounded" style={{ background: 'linear-gradient(135deg,#062c22,#0a3d30)' }} />
-                    <span>Available</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-4 h-4 rounded" style={{ background: '#f1ede6', border: '1px solid rgba(0,0,0,0.06)' }} />
-                    <span>Unavailable</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400 italic">Click any cell to toggle</span>
-                </div>
-              </div>
-            )}
-          </>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap gap-4 px-4 py-3 border-t border-slate-100 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-[#062c22] text-white text-[9px] flex items-center justify-center">✓</span> On duty</span>
+              <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-[#062c22] text-white text-[9px] flex items-center justify-center">2</span> On duty · number of bookings (locked)</span>
+              <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-slate-100 dark:bg-white/10 text-[9px] flex items-center justify-center">–</span> Off</span>
+            </div>
+          </Panel>
         )}
       </div>
-
-
     </StaffLayout>
   );
 };

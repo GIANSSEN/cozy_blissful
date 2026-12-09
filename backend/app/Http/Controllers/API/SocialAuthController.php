@@ -226,6 +226,10 @@ class SocialAuthController extends Controller
             return redirect()->away("{$frontendUrl}/register?{$query}");
         }
 
+        if (($user->status ?? 'active') !== 'active') {
+            return redirect()->away("{$frontendUrl}/login?error=" . urlencode('This account has been deactivated. Please contact the salon administrator.'));
+        }
+
         $user->tokens()->delete();
         $token = $user->createToken('auth_token', ['*'], now()->addDays(7))->plainTextToken;
         $role = $user->getRoleNames()->first() ?? 'client';
@@ -255,6 +259,12 @@ class SocialAuthController extends Controller
                 'suggested_name'     => $name ?: '',
                 'provider'           => $provider,
             ], 202);
+        }
+
+        if (($user->status ?? 'active') !== 'active') {
+            return response()->json([
+                'message' => 'This account has been deactivated. Please contact the salon administrator.',
+            ], 403);
         }
 
         // Existing user — revoke old tokens and issue a fresh session.

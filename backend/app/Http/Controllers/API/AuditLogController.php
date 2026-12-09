@@ -88,26 +88,19 @@ class AuditLogController extends Controller
     /* ─── POST /admin/audit-logs ─────────────────────────────────────── */
     public function store(Request $request)
     {
-        $validator = Validator::make($request->all(), [
-            'actor' => 'required|string|max:255',
-            'actor_role' => 'required|string|max:100',
-            'action' => 'required|in:create,update,delete,login,config,access',
-            'entity' => 'required|string|max:255',
-            'module' => 'nullable|string|max:100',
-            'detail' => 'required|string',
-            'ip_address' => 'nullable|ip',
-            'session_id' => 'nullable|string|max:255',
-            'severity' => 'nullable|in:info,warning,danger',
-            'metadata' => 'nullable|array',
-        ]);
-
+        $validator = Validator::make($request->all(), $this->rules(false));
         if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
         }
 
-        $log = AuditLog::create($validator->validated() + [
-            'ip_address' => $request->ip(),
+        $data = $validator->validated();
+        // A hand-written entry is always marked as such, so it can't pass for a system record.
+        $data['metadata'] = array_merge($data['metadata'] ?? [], [
+            'manual_entry' => true,
+            'entered_by'   => auth()->user()->name ?? 'Admin',
         ]);
+        $log = AuditLog::create($data + ['ip_address' => $request->ip()]);
+        Cache::forget('audit_logs_meta');
 
         return response()->json(['log' => $log, 'message' => 'Log entry created.'], 201);
     }
@@ -115,57 +108,108 @@ class AuditLogController extends Controller
     /* ─── PUT /admin/audit-logs/{id} ────────────────────────────────── */
     public function update(Request $request, AuditLog $auditLog)
     {
-        $validator = Validator::make($request->all(), [
-            'actor' => 'sometimes|required|string|max:255',
-            'actor_role' => 'sometimes|required|string|max:100',
-            'action' => 'sometimes|required|in:create,update,delete,login,config,access',
-            'entity' => 'sometimes|required|string|max:255',
-            'module' => 'nullable|string|max:100',
-            'detail' => 'sometimes|required|string',
-            'ip_address' => 'nullable|ip',
-            'session_id' => 'nullable|string|max:255',
-            'severity' => 'nullable|in:info,warning,danger',
-            'metadata' => 'nullable|array',
-        ]);
-
+        $validator = Validator::make($request->all(), $this->rules(true));
         if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
         }
 
-        $auditLog->update($validator->validated());
+        $data = $validator->validated();
+        $before = $auditLog->only(array_keys($data));
+        $data['metadata'] = array_merge((array) ($data['metadata'] ?? $auditLog->metadata ?? []), [
+            'edited_by' => auth()->user()->name ?? 'Admin',
+            'edited_at' => now()->toDateTimeString(),
+        ]);
+        $auditLog->update($data);
 
-        return response()->json(['log' => $auditLog, 'message' => 'Log entry updated.']);
+        $this->trace('update', "Edited audit entry #{$auditLog->id}", ['audit_log_id' => $auditLog->id, 'before' => $before]);
+
+        return response()->json(['log' => $auditLog->fresh(), 'message' => 'Log entry updated.']);
     }
 
     /* ─── DELETE /admin/audit-logs/{id} ─────────────────────────────── */
     public function destroy(AuditLog $auditLog)
     {
+        $id = $auditLog->id;
+        $snapshot = $auditLog->only(['actor', 'action', 'entity', 'detail', 'created_at']);
         $auditLog->delete();
+        $this->trace('delete', "Deleted audit entry #{$id}", ['deleted' => [$id => $snapshot]]);
+
         return response()->json(['message' => 'Log entry deleted.']);
     }
 
-    /* ─── DELETE /admin/audit-logs (bulk delete) ─────────────────────── */
+    /* ─── DELETE|POST /admin/audit-logs/bulk-delete ─────────────────── */
     public function bulkDelete(Request $request)
     {
-        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
-        $deleted = AuditLog::whereIn('id', $request->ids)->delete();
-        return response()->json(['message' => "{$deleted} entries deleted."]);
+        $request->validate([
+            'ids'   => 'required|array|min:1|max:500',
+            'ids.*' => 'integer|distinct',
+        ], ['ids.required' => 'Select at least one entry.']);
+
+        $ids = AuditLog::whereIn('id', $request->ids)->pluck('id')->all();
+        $deleted = AuditLog::whereIn('id', $ids)->delete();
+        if ($deleted > 0) {
+            $this->trace('delete', "Deleted {$deleted} audit entr" . ($deleted === 1 ? 'y' : 'ies'), ['deleted_ids' => $ids]);
+        }
+
+        return response()->json(['message' => "{$deleted} entr" . ($deleted === 1 ? 'y' : 'ies') . ' deleted.', 'deleted' => $deleted]);
     }
 
     /* ─── GET /admin/audit-logs/export ──────────────────────────────── */
     public function export(Request $request)
     {
-        $logs = AuditLog::latest()->get();
+        $cell = function ($value): string {
+            $value = (string) $value;
+            // Stop spreadsheet apps from running a cell as a formula.
+            if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                $value = "'" . $value;
+            }
 
-        $csv = "ID,Actor,Role,Action,Entity,Module,Detail,IP,Session,Severity,Created At\n";
-        foreach ($logs as $l) {
-            $detail = str_replace('"', '""', $l->detail);
-            $csv .= "{$l->id},{$l->actor},{$l->actor_role},{$l->action},{$l->entity},{$l->module},\"{$detail}\",{$l->ip_address},{$l->session_id},{$l->severity},{$l->created_at}\n";
+            return '"' . str_replace('"', '""', $value) . '"';
+        };
+
+        $csv = "\xEF\xBB\xBF" . implode(',', array_map($cell, ['ID', 'Actor', 'Role', 'Action', 'Entity', 'Module', 'Detail', 'IP', 'Session', 'Severity', 'Created At'])) . "\n";
+        foreach (AuditLog::latest()->cursor() as $l) {
+            $csv .= implode(',', array_map($cell, [
+                $l->id, $l->actor, $l->actor_role, $l->action, $l->entity, $l->module,
+                $l->detail, $l->ip_address, $l->session_id, $l->severity, $l->created_at,
+            ])) . "\n";
         }
 
         return response($csv, 200, [
-            'Content-Type' => 'text/csv',
+            'Content-Type'        => 'text/csv; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="audit_logs_' . now()->format('Y-m-d') . '.csv"',
+        ]);
+    }
+
+    /** @return array<string, string> */
+    private function rules(bool $partial): array
+    {
+        $req = $partial ? 'sometimes|required|' : 'required|';
+
+        return [
+            'actor'      => $req . 'string|max:255',
+            'actor_role' => $req . 'string|max:100',
+            'action'     => $req . 'in:' . implode(',', AuditLog::ACTIONS),
+            'entity'     => $req . 'string|max:255',
+            'module'     => 'nullable|string|max:100',
+            'detail'     => $req . 'string|max:2000',
+            'ip_address' => 'nullable|ip',
+            'session_id' => 'nullable|string|max:255',
+            'severity'   => 'nullable|in:info,warning,danger',
+            'metadata'   => 'nullable|array',
+        ];
+    }
+
+    /** Changing the audit trail is itself recorded, so it can never happen silently. */
+    private function trace(string $action, string $detail, array $metadata): void
+    {
+        Cache::forget('audit_logs_meta');
+        AuditLog::log($action, 'Audit Log', $detail, [
+            'actor'      => auth()->user()->name ?? 'Admin',
+            'actor_role' => 'admin',
+            'module'     => 'Audit Logs',
+            'severity'   => 'warning',
+            'metadata'   => $metadata,
         ]);
     }
 }

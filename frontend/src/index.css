@@ -88,14 +88,18 @@
   }
 }
 
-/* Visible, on-brand keyboard focus for auth controls. */
-.auth-focus:focus-visible,
-a:focus-visible,
-button:focus-visible,
-input:focus-visible {
-  outline: 2px solid rgba(191, 161, 95, 0.85);
-  outline-offset: 2px;
-  border-radius: 8px;
+/* Visible, on-brand keyboard focus — the default for every control.
+   Kept in the base layer so a component's own focus utilities (e.g. an
+   emerald ring + outline-none) replace it instead of stacking a second ring. */
+@layer base {
+  .auth-focus:focus-visible,
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid rgba(191, 161, 95, 0.85);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
 }
 
 /* Small phones: tighten auth card so nothing overflows 320px viewports. */

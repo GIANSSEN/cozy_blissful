@@ -415,6 +415,16 @@ const DetailModal = ({ appt, group, onClose, onOpenAccept, onOpenReject, onOpenR
             </>
           )}
 
+          {['Pending', 'Confirmed'].includes(view.status) && onOpenReschedule && (
+            <HoverButton
+              onClick={() => { onClose(); onOpenReschedule(group || primary); }}
+              baseStyle={{ padding: '10px 16px', borderRadius: 14, fontSize: 12, fontWeight: 900, color: C.textSecondary, background: 'transparent', border: `1px solid ${C.cardBorder}`, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              hoverStyle={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }}
+            >
+              <CalendarDays size={14} /> Reschedule
+            </HoverButton>
+          )}
+
 
 
           {view.status === 'Completed by Therapist' && onComplete && (
@@ -773,10 +783,13 @@ const RejectModal = ({ appt, onClose, onConfirmReject }) => {
     e.preventDefault();
     if (!reason.trim()) { setError('Please select or type a reason for declining.'); return; }
     if (reason.trim().length < 5) { setError('Reason must be at least 5 characters.'); return; }
+    if (reason.trim().length > 300) { setError('Reason can be at most 300 characters.'); return; }
     setSubmitting(true);
     try {
       await onConfirmReject(view.ids, reason.trim());
       // parent's onConfirmReject already closes the modal via setRejectTarget(null)
+    } catch (err) {
+      setError(err?.response?.data?.errors?.reason?.[0] || err?.response?.data?.message || 'Could not cancel this booking. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -834,7 +847,7 @@ const RejectModal = ({ appt, onClose, onConfirmReject }) => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <label style={{ fontSize: 10, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: C.textMuted }}>Decline Reason *</label>
               <textarea
-                value={reason} rows={3}
+                value={reason} rows={3} maxLength={300}
                 onChange={(e) => { setReason(e.target.value); if (error) setError(''); }}
                 placeholder="Select a preset or type a custom reason..."
                 style={{ width: '100%', padding: 12, borderRadius: 14, fontSize: 12, fontWeight: 600, color: C.textPrimary, background: C.inputBg, border: `1px solid ${error ? '#ef4444' : C.cardBorder}`, outline: 'none', resize: 'vertical', boxSizing: 'border-box' }}
@@ -1823,6 +1836,16 @@ const ConfirmedSessionsTab = ({ appointments, onOpenReassign, onOpenReschedule, 
                           <UserCheck size={13} style={{ color: '#059669' }} /> Reassign
                         </HoverButton>
                       )}
+                      {onOpenReschedule && (
+                        <HoverButton
+                          onClick={() => onOpenReschedule(g)}
+                          title="Move the whole visit to another date or time"
+                          baseStyle={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 40, padding: '0 12px', borderRadius: 12, fontSize: 12, fontWeight: 700, color: C.textPrimary, background: C.pillBg, border: `1px solid ${C.cardBorder}` }}
+                          hoverStyle={{ background: isDark ? '#2a3a4a' : '#e2e8f0' }}
+                        >
+                          <CalendarDays size={13} style={{ color: '#0284c7' }} /> Reschedule
+                        </HoverButton>
+                      )}
                       <HoverButton
                         onClick={() => onSelectAppt && onSelectAppt(g)}
                         title="View details"
@@ -2141,6 +2164,18 @@ const AdminAppointments = () => {
   }, [searchParams, appointments]);
 
   const toIds = (idOrIds) => Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+  // The server acts on a whole booking (every treatment of one checkout) per request,
+  // so send one request per booking — not one per treatment.
+  const requestIds = (ids) => {
+    const seen = new Set();
+    return ids.filter(id => {
+      const row = appointments.find(a => a.id === id);
+      const key = row?.booking_group_id ? `g:${row.booking_group_id}` : `s:${id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
 
   const handleAssignTherapist = async (idOrIds, therapistId, forceAssign = false) => {
     const ids = toIds(idOrIds);
@@ -2149,7 +2184,7 @@ const AdminAppointments = () => {
       let lastStatus = 'Confirmed';
       let wasForced = forceAssign;
       const results = await Promise.all(
-        ids.map(apptId => API.post(`/admin/appointments/${apptId}/assign`, { therapist_id: therapistId, ...(forceAssign ? { force_assign: true } : {}) }))
+        requestIds(ids).map(apptId => API.post(`/admin/appointments/${apptId}/assign`, { therapist_id: therapistId, ...(forceAssign ? { force_assign: true } : {}) }))
       );
       if (results.length > 0) {
         const last = results[results.length - 1];
@@ -2161,6 +2196,7 @@ const AdminAppointments = () => {
       setAppointments(prev => prev.map(a => ids.includes(a.id)
         ? { ...a, therapist_id: therapistId, therapist_name: lastName, status: lastStatus }
         : a));
+      loadData();
       return { success: true };
     } catch (err) {
       const data = err?.response?.data;
@@ -2180,14 +2216,19 @@ const AdminAppointments = () => {
   const handleUpdateStatus = async (idOrIds, newStatus, reason = '') => {
     const ids = toIds(idOrIds);
     try {
-      await Promise.all(
-        ids.map(apptId => API.post(`/admin/appointments/${apptId}/status`, { status: newStatus, reason }))
+      const results = await Promise.all(
+        requestIds(ids).map(apptId => API.post(`/admin/appointments/${apptId}/status`, { status: newStatus, reason }))
       );
-      showToast(ids.length > 1 ? `Visit updated — ${ids.length} treatments set to ${newStatus}` : `Status updated to ${newStatus}`);
-      setAppointments(prev => prev.map(a => ids.includes(a.id) ? { ...a, status: newStatus, notes: reason ? `${a.notes ? a.notes + ' | ' : ''}${reason}` : a.notes } : a));
+      const serverMsg = results.length === 1 ? results[0].data?.message : null;
+      const refund = results.some(r => Number(r.data?.refund_due) > 0);
+      showToast(serverMsg || (ids.length > 1 ? `Visit updated — ${ids.length} treatments set to ${newStatus}` : `Status updated to ${newStatus}`), refund ? 'warning' : 'success');
+      setAppointments(prev => prev.map(a => ids.includes(a.id) ? { ...a, status: newStatus } : a));
+      loadData();
     } catch (err) {
       const msg = err?.response?.data?.message || `Failed to update status`;
       showToast(msg, 'error');
+      loadData();
+      throw err;
     }
   };
 
@@ -2195,11 +2236,12 @@ const AdminAppointments = () => {
     const ids = toIds(idOrIds);
     try {
       const results = await Promise.all(
-        ids.map(apptId => API.post(`/admin/appointments/${apptId}/reschedule`, { datetime: newDateTime, notes: note, ...(forceAssign ? { force_assign: true } : {}) }))
+        requestIds(ids).map(apptId => API.post(`/admin/appointments/${apptId}/reschedule`, { datetime: newDateTime, notes: note, ...(forceAssign ? { force_assign: true } : {}) }))
       );
       const wasForced = results.some(r => r.data?.forced_override) || forceAssign;
       showToast(wasForced ? `Admin override — visit force-moved to ${fmtDate(newDateTime)} at ${fmt12(newDateTime)}!` : (ids.length > 1 ? `Visit rescheduled — ${ids.length} treatments moved to ${fmtDate(newDateTime)} at ${fmt12(newDateTime)}` : `Rescheduled to ${fmtDate(newDateTime)} at ${fmt12(newDateTime)}`));
-      setAppointments(prev => prev.map(a => ids.includes(a.id) ? { ...a, datetime: newDateTime, notes: note ? `${a.notes || ''} | Rescheduled: ${note}` : a.notes, status: 'Confirmed' } : a));
+      setAppointments(prev => prev.map(a => ids.includes(a.id) ? { ...a, datetime: newDateTime } : a));
+      loadData();
       return { success: true };
     } catch (err) {
       const data = err?.response?.data;
@@ -2219,45 +2261,25 @@ const AdminAppointments = () => {
     const ids = toIds(idOrIds);
     try {
       const normalizedMethod = String(payload?.payment_method || 'cash').toLowerCase();
-      // When settling a whole visit, the modal sends the visit total — split it
-      // proportionally across treatments so History stays accurate.
-      let perShare = null;
-      if (ids.length > 1) {
-        const byId = new Map(appointments.filter(a => ids.includes(a.id)).map(a => [a.id, a]));
-        const sum = ids.reduce((n, id) => n + Number(byId.get(id)?.service_price || 0), 0);
-        if (sum > 0) {
-          perShare = ids.map(id => (Number(byId.get(id)?.service_price || 0) / sum) * Number(payload.amount_paid || 0));
-        }
-      }
-      await Promise.all(
-        ids.map((apptId, i) => {
-          const share = perShare ? Math.round(perShare[i] * 100) / 100 : payload.amount_paid;
-          return API.post(`/admin/appointments/${apptId}/settle-payment`, {
-            amount_paid: share,
-            payment_method: normalizedMethod,
-            notes: payload.notes,
-          });
-        })
-      );
-      showToast(ids.length > 1 ? `Visit verified — ${ids.length} treatments completed and archived!` : ( 'Session verified — completed and archived!'));
-      // Optimistic update uses the per-treatment shares already sent to the server.
-      const shareById = {};
-      if (perShare) ids.forEach((id, i) => { shareById[id] = Math.round(perShare[i] * 100) / 100; });
-      setAppointments(prev => prev.map(a => ids.includes(a.id)
-        ? {
-          ...a,
-          status: 'Completed',
-          payment_status: 'paid',
+      // The server computes what is still due from the service prices; the amount
+      // sent is only a cross-check (it must not be less than what is due).
+      const results = await Promise.all(
+        requestIds(ids).map(apptId => API.post(`/admin/appointments/${apptId}/settle-payment`, {
+          amount_paid: payload.amount_paid,
           payment_method: normalizedMethod,
-          amount_paid: shareById[a.id] ?? Number(payload?.amount_paid || 0),
-          paid_at: new Date().toISOString(),
-        }
+          notes: payload.notes,
+        }))
+      );
+      const serverMsg = results.length === 1 ? results[0].data?.message : null;
+      showToast(serverMsg || (ids.length > 1 ? `Visit verified — ${ids.length} treatments completed and archived!` : 'Session verified — completed and archived!'));
+      setAppointments(prev => prev.map(a => ids.includes(a.id)
+        ? { ...a, status: 'Completed', payment_status: 'paid', paid_at: new Date().toISOString() }
         : a));
-      // Refresh amounts from server to avoid rounding drift
       loadData();
     } catch (err) {
       const msg = err?.response?.data?.message || 'Failed to confirm settlement.';
       showToast(msg, 'error');
+      loadData();
       throw err;
     }
   };

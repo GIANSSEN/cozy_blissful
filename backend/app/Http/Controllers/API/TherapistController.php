@@ -57,6 +57,7 @@ class TherapistController extends Controller
         $user = $request->user();
         $now  = now();
 
+        /** @var \Illuminate\Database\Eloquent\Collection<int, Appointment> $rows */
         $rows = Appointment::with(['client', 'service'])
             ->where('therapist_id', $user->id)
             ->whereIn('status', ['Pending', 'Confirmed', 'In Progress', 'Completed by Therapist', 'Completed'])
@@ -109,7 +110,7 @@ class TherapistController extends Controller
         $user = $request->user();
         $date = $request->string('date')->toString();
 
-        $existing = TherapistAvailability::where('therapist_id', $user->id)->whereDate('date', $date)->first();
+        $existing = TherapistAvailability::query()->where('therapist_id', $user->id)->whereDate('date', '=', $date)->first();
 
         if ($existing) {
             $busy = $this->activeSessionCountOn($user->id, $date);
@@ -166,7 +167,7 @@ class TherapistController extends Controller
                         $skipped[] = $date;
                         continue;
                     }
-                    TherapistAvailability::where('therapist_id', $user->id)->whereDate('date', $date)->delete();
+                    TherapistAvailability::query()->where('therapist_id', $user->id)->whereDate('date', '=', $date)->delete();
                     $changed++;
                 }
             }
@@ -302,6 +303,7 @@ class TherapistController extends Controller
                 return ['code' => 409, 'message' => 'Another therapist has already taken this job, or it was cancelled.'];
             }
 
+            /** @var \Illuminate\Database\Eloquent\Collection<int, Appointment> $group */
             $group = $this->groupRowsQuery($appt)
                 ->whereNull('therapist_id')
                 ->whereIn('status', ['Pending', 'Confirmed'])
@@ -316,8 +318,8 @@ class TherapistController extends Controller
                 return ['code' => 422, 'message' => 'This job has already started or passed and can no longer be claimed.'];
             }
 
-            $onDuty = TherapistAvailability::where('therapist_id', $user->id)
-                ->whereDate('date', $start->toDateString())
+            $onDuty = TherapistAvailability::query()->where('therapist_id', $user->id)
+                ->whereDate('date', '=', $start->toDateString())
                 ->exists();
             if (! $onDuty) {
                 return ['code' => 422, 'message' => 'Mark yourself on duty for ' . $start->format('D, M j') . ' before claiming this job.'];
@@ -509,6 +511,7 @@ class TherapistController extends Controller
             return collect();
         }
 
+        /** @var \Illuminate\Database\Eloquent\Collection<int, Appointment> $rows */
         $rows = Appointment::with(['client', 'service'])
             ->whereNull('therapist_id')
             ->whereIn('status', ['Pending', 'Confirmed'])

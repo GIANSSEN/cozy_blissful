@@ -67,6 +67,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/services', [AdminController::class, 'storeService']);
         Route::put('/services/{id}', [AdminController::class, 'updateService']);
         Route::delete('/services/{id}', [AdminController::class, 'deleteService']);
+        Route::post('/uploads/image', [\App\Http\Controllers\API\ImageUploadController::class, 'store'])->middleware('throttle:30,1');
+
+        // Offers (service bundles)
+        Route::get('/offers', [\App\Http\Controllers\API\OfferController::class, 'index']);
+        Route::post('/offers', [\App\Http\Controllers\API\OfferController::class, 'store']);
+        Route::put('/offers/{id}', [\App\Http\Controllers\API\OfferController::class, 'update']);
+        Route::post('/offers/{id}/toggle-status', [\App\Http\Controllers\API\OfferController::class, 'toggleStatus']);
+        Route::delete('/offers/{id}', [\App\Http\Controllers\API\OfferController::class, 'destroy']);
 
         // RBAC Permissions (Role-level & User-level authorization)
         Route::get('/rbac/permissions', [AdminController::class, 'getPermissions']);
@@ -79,6 +87,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/team-members', [AdminController::class, 'storeTeamMember']);
         Route::put('/team-members/{id}', [AdminController::class, 'updateTeamMember']);
         Route::post('/team-members/{id}/toggle-status', [AdminController::class, 'toggleTeamMemberStatus']);
+        Route::post('/team-members/{id}/reset-password', [AdminController::class, 'resetTeamMemberPassword'])->middleware('throttle:10,1');
         Route::delete('/team-members/{id}', [AdminController::class, 'deleteTeamMember']);
 
         // Notifications
@@ -89,6 +98,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // Audit Logs CRUD
         Route::get('/audit-logs/export', [AuditLogController::class, 'export']);
         Route::delete('/audit-logs/bulk-delete', [AuditLogController::class, 'bulkDelete']);
+        Route::post('/audit-logs/bulk-delete', [AuditLogController::class, 'bulkDelete']);
         Route::apiResource('/audit-logs', AuditLogController::class);
 
         // ── Test/Dev Utilities — admin only + local/testing env only ─────────

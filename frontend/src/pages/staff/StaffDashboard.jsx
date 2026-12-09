@@ -1,302 +1,169 @@
-import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useAuth } from '../../context/AuthContext';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AnimatePresence } from 'framer-motion';
+import {
+  LayoutDashboard, RefreshCw, Inbox, CalendarCheck, Activity, Banknote, Users, ArrowRight, AlertTriangle, CheckCircle2,
+} from 'lucide-react';
 import API from '../../api/axios';
 import StaffLayout from './StaffLayout';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
-  Users, Calendar, Clock, CheckCircle, Activity,
-  UserCheck, Check, RefreshCw, CalendarDays, LayoutDashboard
-} from 'lucide-react';
+  Panel, BookingCard, BookingActionDialogs, StatusPill, Btn, apiError, fmtTime, peso,
+} from '../../components/staff/staffUi';
 
-/* ── Design tokens ───────────────────────────────────────────────── */
-const ClayCard = ({ children, className = '', style = {}, ...props }) => (
-  <div
-    className={`rounded-3xl ${className}`}
-    style={{
-      background: 'linear-gradient(145deg,#fdfcfa 0%,#f5f0e8 100%)',
-      boxShadow: '16px 16px 32px #eae6df, -16px -16px 32px #ffffff, inset 4px 4px 8px rgba(255,255,255,0.8), inset -4px -4px 8px rgba(0,0,0,0.03)',
-      border: '1px solid rgba(255,255,255,0.8)',
-      ...style,
-    }}
-    {...props}
-  >
-    {children}
-  </div>
-);
-
-const formatDateString = (dateObj) => {
-  const year = dateObj.getFullYear();
-  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const day = String(dateObj.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+const Stat = ({ icon: Icon, label, value, hint, tone = 'text-emerald-800 dark:text-emerald-300', to }) => {
+  const body = (
+    <Panel className={`p-4 sm:p-5 h-full ${to ? 'hover:border-emerald-300 dark:hover:border-emerald-500/40 transition' : ''}`}>
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">{label}</span>
+        <Icon className={`w-4 h-4 ${tone}`} />
+      </div>
+      <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-2 tabular-nums">{value}</p>
+      <p className="text-[11px] text-slate-400 mt-0.5">{hint}</p>
+    </Panel>
+  );
+  return to ? <Link to={to} className="block">{body}</Link> : body;
 };
 
 const StaffDashboard = () => {
   const { user } = useAuth();
   const { toast } = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
   const [data, setData] = useState(null);
-  const [therapistsWithAvail, setTherapistsWithAvail] = useState([]);
-  const [selectedTherapistId, setSelectedTherapistId] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [action, setAction] = useState(null);
 
-  const fetchDashboardData = async (silent = false) => {
-    if (!silent) setLoading(true);
-    else setRefreshing(true);
+  const load = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
     try {
-      // Independent requests — fire together instead of back-to-back
-      const [indexRes, therapistsRes] = await Promise.all([
-        API.get('/staff/dashboard', { skipCache: silent }),
-        API.get('/staff/therapists', { skipCache: silent }),
-      ]);
-      setData(indexRes.data);
-
-      const list = therapistsRes.data.therapists || [];
-      setTherapistsWithAvail(list);
-      if (list.length > 0 && !selectedTherapistId) setSelectedTherapistId(list[0].id);
+      const r = await API.get('/staff/dashboard', { skipCache: true });
+      setData(r.data);
+      setError('');
     } catch (e) {
-      console.error('Staff dashboard fetch error:', e);
-      toast.error('Error loading portal data.');
+      const msg = apiError(e, 'Couldn’t load the dashboard.');
+      setError(msg);
+      if (manual) toastRef.current.error(msg);
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const done = (message, tone = 'success') => {
+    setAction(null);
+    (toast[tone] || toast.success)(message);
+    load();
   };
 
-  useEffect(() => { fetchDashboardData(); }, []);
-
-  const toggleTherapistAvailability = async (therapistId, dateStr) => {
-    try {
-      const res = await API.post('/staff/availability/toggle', { therapist_id: therapistId, date: dateStr });
-      setTherapistsWithAvail(prev => prev.map(t => {
-        if (t.id === therapistId) {
-          const updatedAvail = res.data.available
-            ? [...t.availabilities, dateStr]
-            : t.availabilities.filter(d => d !== dateStr);
-          return { ...t, availabilities: updatedAvail };
-        }
-        return t;
-      }));
-      fetchDashboardData(true);
-      toast.success(res.data.message || 'Schedule updated successfully.');
-    } catch {
-      toast.error('Failed to update therapist schedule.');
-    }
-  };
-
-  const getNextDays = () => {
-    const list = [];
-    const today = new Date();
-    for (let i = 0; i < 7; i++) {
-      const day = new Date();
-      day.setDate(today.getDate() + i);
-      list.push(day);
-    }
-    return list;
-  };
-
-  const nextDays = getNextDays();
-  const selectedTherapist = therapistsWithAvail.find(t => t.id === Number(selectedTherapistId));
-  const stats = data?.stats;
-
-  const greetingHour = new Date().getHours();
-  const greeting = greetingHour < 12 ? 'Good morning' : greetingHour < 17 ? 'Good afternoon' : 'Good evening';
+  const s = data?.stats || {};
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const loading = !data && !error;
 
   return (
-    <StaffLayout title="Dashboard" subtitle="Coordinator Overview" icon={LayoutDashboard}>
-      <div className="space-y-8">
-        {/* ── Portal Greeting ── */}
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45 }}
-          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <StaffLayout title="Dashboard" subtitle="Front desk overview" icon={LayoutDashboard}>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <h2 className="text-xl font-black text-slate-800 tracking-tight">
-              {greeting}, {user?.name?.split(' ')[0] || 'Coordinator'} 🌿
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Manage therapist schedules, view daily stats, and track client appointments
+            <h2 className="text-xl font-black text-slate-900 dark:text-white">{greeting}, {user?.name?.split(' ')[0] || 'there'}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {new Date().toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric' })} · Here’s what needs you today.
             </p>
           </div>
-          <button
-            onClick={() => fetchDashboardData(true)}
-            disabled={refreshing}
-            className="flex items-center gap-2 text-xs font-semibold px-4 py-2 rounded-xl transition-all"
-            style={{
-              background: 'linear-gradient(145deg,#fdfcfa,#f5f0e8)',
-              boxShadow: '4px 4px 10px #ddd8cf, -4px -4px 10px #ffffff',
-              color: '#374151',
-            }}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        </motion.div>
+          <Btn tone="ghost" onClick={() => load(true)} busy={refreshing}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Btn>
+        </div>
 
-        {loading ? (
-          <LoadingSpinner />
-        ) : (
-          <>
-            {/* ── Stats Row ── */}
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { icon: Users,       label: 'Total Therapists',   value: stats?.total_therapists,   accent: '#062c22' },
-                { icon: Activity,    label: 'Available Today',    value: stats?.available_today,    accent: '#bfa15f' },
-                { icon: Clock,       label: 'Pending Bookings',   value: stats?.pending_bookings,   accent: '#d97706' },
-                { icon: CheckCircle, label: 'Confirmed Bookings', value: stats?.confirmed_bookings, accent: '#16a34a' },
-              ].map(({ icon: Icon, label, value, accent }, i) => (
-                <motion.div key={label} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.08, duration: 0.45 }}>
-                  <ClayCard className="p-5 flex items-center space-x-4">
-                    <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0"
-                      style={{ background: `${accent}12` }}>
-                      <Icon className="w-5 h-5" style={{ color: accent }} />
-                    </div>
-                    <div>
-                      <p className="text-slate-400 text-[10px] font-semibold uppercase tracking-wider">{label}</p>
-                      <p className="text-2xl font-black text-slate-800">{value ?? '0'}</p>
-                    </div>
-                  </ClayCard>
-                </motion.div>
-              ))}
-            </div>
-
-            {/* ── Main panel ── */}
-            <div className="grid lg:grid-cols-5 gap-6">
-
-              {/* Schedule Coordinator + Daily Directory */}
-              <div className="lg:col-span-3 space-y-6">
-                <div className="space-y-4">
-                  <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                    <CalendarDays className="w-4 h-4 text-emerald-800" /> Therapist Schedule Coordinator
-                  </h3>
-                  <ClayCard className="p-6 space-y-5">
-                    <div className="space-y-2">
-                      <label className="block text-[10px] font-bold tracking-widest uppercase text-slate-400">
-                        Select Therapist to Edit Schedule
-                      </label>
-                      <select value={selectedTherapistId} onChange={e => setSelectedTherapistId(e.target.value)}
-                        className="w-full text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-800"
-                        style={{ boxShadow: 'inset 2px 2px 5px #ece8e0, inset -2px -2px 5px #ffffff' }}>
-                        {therapistsWithAvail.map(t => (
-                          <option key={t.id} value={t.id}>{t.name} ({t.email})</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {selectedTherapist && (
-                      <motion.div key={selectedTherapist.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                        className="space-y-4">
-                        <p className="text-xs text-slate-500">
-                          Coordinating schedule for <strong className="text-slate-800">{selectedTherapist.name}</strong>.
-                          Tap dates to toggle availability.
-                        </p>
-                        <div className="grid grid-cols-7 gap-2 text-center">
-                          {nextDays.map((day) => {
-                            const dateStr = formatDateString(day);
-                            const isAvailable = selectedTherapist.availabilities?.includes(dateStr);
-                            return (
-                              <button key={dateStr}
-                                onClick={() => toggleTherapistAvailability(selectedTherapist.id, dateStr)}
-                                className="p-2.5 rounded-xl flex flex-col items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95"
-                                style={isAvailable
-                                  ? { background: 'linear-gradient(135deg,#062c22,#0a3d30)', color: '#fff', boxShadow: '4px 4px 10px rgba(6,44,34,0.25)' }
-                                  : { background: 'linear-gradient(135deg,#fdfcfa,#ece8e0)', color: '#64748b', boxShadow: 'inset 2px 2px 5px #e0dbd3, inset -2px -2px 5px #ffffff' }
-                                }>
-                                <span className="text-[9px] font-semibold opacity-80 uppercase">
-                                  {day.toLocaleDateString('en-US', { weekday: 'short' })}
-                                </span>
-                                <span className="text-sm font-black mt-0.5">{day.getDate()}</span>
-                                {isAvailable && <Check className="w-3.5 h-3.5 mt-1 text-emerald-300" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </motion.div>
-                    )}
-                  </ClayCard>
-                </div>
-
-                {/* Daily Workload Directory */}
-                <div className="space-y-4">
-                  <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-emerald-800" /> Daily Workload Directory
-                  </h3>
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    {data?.therapists?.map(t => (
-                      <ClayCard key={t.id} className="p-4 flex items-center justify-between">
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-800 text-sm truncate">{t.name}</p>
-                          <p className="text-[10px] text-slate-400 truncate">{t.email}</p>
-                        </div>
-                        <span className="text-[9px] font-bold px-2.5 py-1 rounded-full border flex items-center gap-1 select-none flex-shrink-0"
-                          style={t.available_today
-                            ? { background: 'rgba(22,163,74,0.06)', color: '#16a34a', borderColor: 'rgba(22,163,74,0.15)' }
-                            : { background: 'rgba(239,68,68,0.06)', color: '#ef4444', borderColor: 'rgba(239,68,68,0.15)' }
-                          }>
-                          <span className={`w-1.5 h-1.5 rounded-full ${t.available_today ? 'bg-green-500' : 'bg-red-500'}`} />
-                          {t.available_today ? 'Available Today' : 'Off Duty'}
-                        </span>
-                      </ClayCard>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Today's Appointment Feed */}
-              <div className="lg:col-span-2 space-y-4">
-                <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-emerald-800" /> Today's Session Feed
-                </h3>
-                {data?.appointments?.length === 0 ? (
-                  <ClayCard className="p-10 text-center">
-                    <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3">
-                      <Calendar className="w-6 h-6" />
-                    </div>
-                    <p className="font-bold text-slate-700 text-sm">No bookings today</p>
-                    <p className="text-xs text-slate-400 mt-1">No client bookings are scheduled for today's shift.</p>
-                  </ClayCard>
-                ) : (
-                  <div className="space-y-3.5 max-h-[520px] overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin' }}>
-                    {data?.appointments?.map((appt, i) => (
-                      <motion.div key={appt.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: i * 0.05 + 0.1 }}>
-                        <ClayCard className="p-4 space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="font-bold text-slate-800 text-xs truncate">{appt.service}</p>
-                              <p className="text-[10px] text-slate-500 mt-0.5">Client: <span className="font-semibold text-slate-700">{appt.client}</span></p>
-                              <p className="text-[10px] text-slate-500">Staff: <span className="font-semibold text-slate-700">{appt.therapist}</span></p>
-                            </div>
-                            <span className="text-[9px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap"
-                              style={appt.status === 'Confirmed'
-                                ? { background: 'rgba(22,163,74,0.06)', color: '#16a34a', borderColor: 'rgba(22,163,74,0.15)' }
-                                : { background: 'rgba(245,158,11,0.06)', color: '#d97706', borderColor: 'rgba(245,158,11,0.15)' }
-                              }>
-                              {appt.status}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 pt-1 border-t border-slate-100">
-                            <Clock className="w-3.5 h-3.5" />
-                            <span>{new Date(appt.datetime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span>
-                          </div>
-                          {appt.notes && (
-                            <p className="text-[9px] text-slate-400 italic bg-slate-50 rounded-lg p-2 mt-1 border border-slate-100">
-                              📝 {appt.notes}
-                            </p>
-                          )}
-                        </ClayCard>
-                      </motion.div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </>
+        {error && !data && (
+          <Panel className="p-6 text-center space-y-3">
+            <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
+            <p className="text-sm font-bold">{error}</p>
+            <Btn onClick={() => load(true)}>Try again</Btn>
+          </Panel>
         )}
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <Stat icon={Inbox} label="New requests" value={loading ? '–' : s.requests ?? 0} hint="waiting for a therapist" tone="text-amber-600" to="/staff/appointments?tab=attention" />
+          <Stat icon={Banknote} label="To settle" value={loading ? '–' : s.to_settle ?? 0} hint="finished, collect payment" tone="text-violet-600" to="/staff/appointments?tab=attention" />
+          <Stat icon={CalendarCheck} label="Today" value={loading ? '–' : s.today_total ?? 0} hint={`${s.in_session ?? 0} in session · ${s.completed_today ?? 0} done`} to="/staff/appointments?tab=today" />
+          <Stat icon={Activity} label="Collected today" value={loading ? '–' : peso(s.collected_today)} hint={`${s.on_duty_today ?? 0} of ${s.total_therapists ?? 0} therapists on duty`} />
+        </div>
+
+        <div className="grid lg:grid-cols-5 gap-6">
+          <section className="lg:col-span-3 space-y-3" aria-labelledby="attn">
+            <div className="flex items-center justify-between">
+              <h3 id="attn" className="text-sm font-black text-slate-900 dark:text-white">Needs your action</h3>
+              <Link to="/staff/appointments?tab=attention" className="text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:underline flex items-center gap-1">See all <ArrowRight className="w-3.5 h-3.5" /></Link>
+            </div>
+            {loading ? (
+              <div className="space-y-3">{[0, 1].map((i) => <div key={i} className="h-32 rounded-3xl bg-white dark:bg-white/5 animate-pulse" />)}</div>
+            ) : (data?.attention?.length ?? 0) === 0 ? (
+              <Panel className="p-8 text-center">
+                <CheckCircle2 className="w-9 h-9 text-emerald-600 mx-auto mb-2" />
+                <p className="text-sm font-bold">All caught up</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">No requests to approve and nothing to settle right now.</p>
+              </Panel>
+            ) : (
+              <div className="space-y-3">
+                {data.attention.slice(0, 6).map((b) => <BookingCard key={b.id} b={b} onAction={(type, booking) => setAction({ type, booking })} />)}
+              </div>
+            )}
+          </section>
+
+          <aside className="lg:col-span-2 space-y-6">
+            <section className="space-y-3" aria-labelledby="today-h">
+              <h3 id="today-h" className="text-sm font-black text-slate-900 dark:text-white">Today’s schedule</h3>
+              <Panel className="divide-y divide-slate-100 dark:divide-white/10">
+                {loading && <div className="h-24 animate-pulse" />}
+                {!loading && (data?.today?.length ?? 0) === 0 && <p className="p-5 text-xs text-slate-500 dark:text-slate-400">No bookings today.</p>}
+                {data?.today?.map((b) => (
+                  <div key={b.id} className="flex items-center gap-3 px-4 py-3">
+                    <span className="w-16 text-xs font-black tabular-nums text-slate-900 dark:text-white">{fmtTime(b.starts_at)}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-xs font-bold truncate">{b.client?.name}</span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">{b.therapist?.name || 'No therapist'} · {b.service}</span>
+                    </span>
+                    <StatusPill status={b.status} />
+                  </div>
+                ))}
+              </Panel>
+            </section>
+
+            <section className="space-y-3" aria-labelledby="team-h">
+              <div className="flex items-center justify-between">
+                <h3 id="team-h" className="text-sm font-black text-slate-900 dark:text-white">Therapists today</h3>
+                <Link to="/staff/therapists" className="text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:underline flex items-center gap-1"><Users className="w-3.5 h-3.5" /> Duty roster</Link>
+              </div>
+              <Panel className="divide-y divide-slate-100 dark:divide-white/10">
+                {!loading && (data?.therapists?.length ?? 0) === 0 && <p className="p-5 text-xs text-slate-500">No therapist accounts yet.</p>}
+                {data?.therapists?.map((t) => (
+                  <div key={t.id} className="flex items-center gap-3 px-4 py-3">
+                    <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${t.in_session ? 'bg-sky-500' : t.on_duty_today ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-xs font-bold truncate">{t.name}</span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {!t.active ? 'Account inactive' : t.in_session ? `In session with ${t.in_session.client} until ${t.in_session.until}` : t.on_duty_today ? `On duty · ${t.today_sessions} booking${t.today_sessions === 1 ? '' : 's'}` : 'Off today'}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </Panel>
+            </section>
+          </aside>
+        </div>
       </div>
 
-
+      <AnimatePresence>
+        {action && <BookingActionDialogs action={action} onClose={() => setAction(null)} onDone={done} />}
+      </AnimatePresence>
     </StaffLayout>
   );
 };
