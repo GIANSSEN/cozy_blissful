@@ -103,8 +103,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/dashboard', [TherapistController::class, 'index']);
         Route::get('/availability', [TherapistController::class, 'getAvailability']);
         Route::post('/availability/toggle', [TherapistController::class, 'toggleAvailability']);
+        Route::post('/availability/bulk', [TherapistController::class, 'bulkAvailability']);
         Route::post('/appointments/{id}/status', [TherapistController::class, 'updateStatus']);
-        Route::post('/appointments/{id}/claim', [TherapistController::class, 'claimJob']);
+        Route::post('/appointments/{id}/claim', [TherapistController::class, 'claimJob'])->middleware('throttle:20,1');
         Route::post('/profile', [TherapistController::class, 'updateProfile']);
     });
 
@@ -114,6 +115,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/therapists', [StaffController::class, 'getTherapists']);
         Route::post('/availability/toggle', [StaffController::class, 'toggleAvailability']);
         Route::get('/appointments', [StaffController::class, 'getAppointments']);
+        Route::get('/appointments/{id}/assign-options', [StaffController::class, 'assignOptions']);
+        Route::get('/appointments/{id}/slots', [StaffController::class, 'rescheduleSlots']);
         Route::post('/appointments/{id}/assign', [StaffController::class, 'assignTherapist']);
         Route::post('/appointments/{id}/status', [StaffController::class, 'updateStatus']);
         Route::post('/appointments/{id}/settle-payment', [StaffController::class, 'settleCashPayment']);
@@ -131,7 +134,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Group 5: /payment/* -> Client only for PayMongo payments
     Route::middleware('role:client')->prefix('payment')->group(function () {
-        Route::post('/create-checkout-session', [PaymentController::class, 'createCheckoutSession']);
+        Route::get('/summary', [PaymentController::class, 'summary']);
+        Route::post('/create-checkout-session', [PaymentController::class, 'createCheckoutSession'])->middleware('throttle:10,1');
+        Route::post('/cancel-checkout', [PaymentController::class, 'cancelCheckout']);
         Route::get('/session-status/{sessionId}', [PaymentController::class, 'getSessionStatus']);
         Route::get('/verify', [PaymentController::class, 'verifyPayment']);
 

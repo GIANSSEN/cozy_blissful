@@ -15,10 +15,13 @@ export const resolveServiceImage = (raw) => {
 };
 
 // Category → visual theme used when a service has no photo (or it fails to load).
+// Order matters: the first entry whose keyword appears in the category wins,
+// so "Spa & Facial" is matched before the generic massage/spa keywords.
 const THEMES = [
+  { match: ['spa & facial', 'facial', 'skin', 'face'], emoji: '🌸', from: '#7a5a1e', to: '#bfa15f' },
   { match: ['massage', 'thai', 'body'], emoji: '💆', from: '#0a3d30', to: '#1f6b55' },
   { match: ['nail', 'manicure', 'pedicure'], emoji: '💅', from: '#6b2c3e', to: '#b0566e' },
-  { match: ['facial', 'skin', 'face'], emoji: '✨', from: '#7a5a1e', to: '#bfa15f' },
+  { match: ['beauty', 'wellness', 'other', 'lash', 'brow'], emoji: '✨', from: '#4a3566', to: '#7d62a3' },
   { match: ['hair', 'cut', 'color'], emoji: '💇', from: '#2d3a6b', to: '#5767a8' },
   { match: ['wax', 'spa', 'scrub'], emoji: '🌿', from: '#2f5d3a', to: '#5f9a6a' },
 ];

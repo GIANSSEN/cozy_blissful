@@ -18,22 +18,12 @@ use Illuminate\Http\JsonResponse;
 use App\Models\AuditLog;
 use App\Mail\BookingConfirmationMail;
 use App\Traits\ValidatesBookingCapacity;
+use App\Services\PayMongoClient;
 
 class ClientController extends Controller
 {
     use ValidatesBookingCapacity;
 
-    /**
-     * SQL expression that appends $text to the `notes` column.
-     * MySQL needs CONCAT(); SQLite (used by the test suite) uses ||.
-     */
-    private function appendNoteSql(string $text): \Illuminate\Contracts\Database\Query\Expression
-    {
-        $quoted = DB::getPdo()->quote($text);
-        return DB::getDriverName() === 'sqlite'
-            ? DB::raw("COALESCE(notes, '') || {$quoted}")
-            : DB::raw("CONCAT(COALESCE(notes, ''), {$quoted})");
-    }
     /**
      * Display client bookings and active options.
      */
@@ -219,15 +209,9 @@ class ClientController extends Controller
         }, $slots);
         $slotEndMinutes = array_map(fn($start) => $start + $effectiveDuration, $slotMinutes);
 
-        // Auto-cancel abandoned online checkouts older than 30 minutes to free up slots immediately
-        Appointment::where('status', 'Pending')
-            ->where('payment_method', 'online')
-            ->whereIn('payment_status', ['unpaid', 'awaiting_payment'])
-            ->where('created_at', '<', Carbon::now()->subMinutes(30))
-            ->update([
-                'status' => 'Cancelled',
-                'notes'  => $this->appendNoteSql(' [System: Auto-cancelled due to expired payment window]')
-            ]);
+        // Release online checkouts left unfinished for 30 minutes. The booking
+        // itself is kept: the client can still pay at the counter or try again.
+        PayMongoClient::releaseStaleHolds();
 
         $existingAppointments = Appointment::query()
             ->select('id', 'therapist_id', 'datetime', 'service_id')
@@ -454,15 +438,8 @@ class ClientController extends Controller
      */
     private function enforceAntiSpamAndLimits(User $user, Request $request): ?JsonResponse
     {
-        // 1. Auto-cancel abandoned online checkouts older than 30 minutes to free up slots
-        Appointment::where('status', 'Pending')
-            ->where('payment_method', 'online')
-            ->whereIn('payment_status', ['unpaid', 'awaiting_payment'])
-            ->where('created_at', '<', Carbon::now()->subMinutes(30))
-            ->update([
-                'status' => 'Cancelled',
-                'notes'  => $this->appendNoteSql(' [System: Auto-cancelled due to expired payment window]')
-            ]);
+        // 1. Release online checkouts left unfinished for 30 minutes (booking is kept)
+        PayMongoClient::releaseStaleHolds();
 
         // 2. Active bookings limit guard: maximum 3 active uncompleted booking groups per client
         $activeBookingsCount = Appointment::where('client_id', $user->id)
@@ -486,7 +463,7 @@ class ClientController extends Controller
             );
 
             return response()->json([
-                'message' => 'Nakaabot ka na sa limitasyon na 3 aktibong booking. Pakitapos o i-settle muna ang inyong kasalukuyang mga appointment bago mag-book muli.',
+                'message' => "You already have {$activeBookingsCount} upcoming bookings — the most you can hold at once is 3. Please attend, reschedule or cancel one from My Bookings before booking again.",
                 'error_code' => 'ACTIVE_BOOKINGS_LIMIT_REACHED',
                 'active_count' => $activeBookingsCount,
                 'max_allowed'  => 3,
@@ -626,6 +603,20 @@ class ClientController extends Controller
             }
             return $appt;
         });
+
+        // Close any PayMongo checkout still open for this booking, so it cannot be paid after cancelling.
+        $openCheckouts = Appointment::where('client_id', $user->id)
+            ->when(
+                $appt->booking_group_id,
+                fn ($q) => $q->where('booking_group_id', $appt->booking_group_id),
+                fn ($q) => $q->whereKey($appt->id)
+            )
+            ->where('payment_status', 'awaiting_payment')
+            ->whereNotNull('paymongo_session_id');
+        foreach ((clone $openCheckouts)->distinct()->pluck('paymongo_session_id') as $sessionId) {
+            app(PayMongoClient::class)->expireSession($sessionId);
+        }
+        $openCheckouts->update(['payment_status' => 'unpaid', 'checkout_started_at' => null]);
 
         return response()->json([
             'message' => 'Appointment cancelled successfully.',

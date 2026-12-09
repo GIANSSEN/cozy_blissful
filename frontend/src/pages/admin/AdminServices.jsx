@@ -4,6 +4,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import AdminLayout from './AdminLayout';
 import { useTheme } from '../../context/ThemeContext';
 import { DatePickerInput } from '../../components/ui/date-picker';
+import API from '../../api/axios';
+import { resolveServiceImage, serviceTheme } from '../../lib/serviceImage';
+import useImageStatus from '../../lib/useImageStatus';
 import {
   Plus, Pencil, Trash2, X, Search, Clock, ShoppingBag,
   CheckCircle, AlertCircle, Tag, Gift, ToggleLeft, ToggleRight,
@@ -11,7 +14,7 @@ import {
   Calendar, Package, Info, Layers, TrendingUp,
   LayoutGrid, List, RefreshCw, Check, ArrowRight, ShieldCheck,
   DollarSign, BarChart2, Zap, FileText, CheckSquare,
-  ChevronRight, ExternalLink, HelpCircle
+  ChevronRight, ExternalLink, HelpCircle, Image as ImageIcon, Loader2
 } from 'lucide-react';
 
 /* ─── TOKENS ──────────────────────────────────────────────────────── */
@@ -40,7 +43,9 @@ const TOKENS = {
   },
 };
 
-/* ─── SEED DATA ───────────────────────────────────────────────────── */
+/* ─── OFFERS MOCK DATA ────────────────────────────────────────────── */
+// The Services tab loads live data from /api/admin/services. This list only
+// backs the (still mock) Offers tab's bundle builder.
 const INITIAL_SERVICES = [
   { id: 1,  name: 'Swedish Massage',            category: 'Massage Therapy', price: 749,  duration: 60,  status: 'active',   description: 'Classic relaxing full-body massage with long, gliding strokes.' },
   { id: 2,  name: 'Deep Tissue Massage',        category: 'Massage Therapy', price: 849,  duration: 60,  status: 'active',   description: 'Firm pressure targeting deep muscle layers and chronic tension.' },
@@ -66,11 +71,55 @@ const INITIAL_OFFERS = [
   { id: 4, name: 'Deep Recovery Bundle',   description: 'Deep Tissue + Lymphatic Massage for full-body recovery.', services: [2, 8], discount: 10, price: 1663, validFrom: '2026-08-01', validTo: '2026-10-31', status: 'active',   minBookings: 1 },
 ];
 
-const CATEGORIES = ['All', 'Massage Therapy', 'Nail Care', 'Other Services'];
+// Categories offered in the form. Any other category already stored in the
+// database is added to the filter/select automatically.
+const BASE_CATEGORIES = ['Massage Therapy', 'Spa & Facial', 'Nail Care', 'Beauty & Wellness'];
 const CAT_META = {
-  'Massage Therapy': { color: '#10b981', bg: 'rgba(16,185,129,0.12)', darkColor: '#34d399' },
-  'Nail Care':       { color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', darkColor: '#fbbf24' },
-  'Other Services':  { color: '#6366f1', bg: 'rgba(99,102,241,0.12)', darkColor: '#818cf8' },
+  'Massage Therapy':   { color: '#10b981', bg: 'rgba(16,185,129,0.12)', darkColor: '#34d399' },
+  'Spa & Facial':      { color: '#d97706', bg: 'rgba(217,119,6,0.12)',  darkColor: '#fbbf24' },
+  'Nail Care':         { color: '#db2777', bg: 'rgba(219,39,119,0.12)', darkColor: '#f472b6' },
+  'Beauty & Wellness': { color: '#7c3aed', bg: 'rgba(124,58,237,0.12)', darkColor: '#a78bfa' },
+  'Other Services':    { color: '#6366f1', bg: 'rgba(99,102,241,0.12)', darkColor: '#818cf8' },
+};
+
+/* ─── SERVICE VALIDATION (mirrors AdminController::serviceRules) ─────── */
+const SVC_LIMITS = { nameMin: 3, nameMax: 120, categoryMax: 60, priceMax: 1000000, durMin: 5, durMax: 720, imageMax: 2048, descMax: 1000 };
+const IMAGE_LINK_RE = /^(https?:\/\/|\/|storage\/)/i;
+
+const normalizeService = (s) => ({
+  ...s,
+  name: s.name ?? '',
+  category: s.category ?? '',
+  price: Number(s.price ?? 0),
+  duration: Number(s.duration ?? 0),
+  image: s.image ?? '',
+  description: s.description ?? '',
+  status: s.status === 'inactive' ? 'inactive' : 'active',
+});
+
+const firstErrors = (errs = {}) =>
+  Object.fromEntries(Object.entries(errs).map(([k, v]) => [k, Array.isArray(v) ? v[0] : String(v)]));
+
+/* ─── SERVICE PHOTO (thumbnail with themed fallback) ──────────────── */
+const ServicePhoto = ({ src, category, alt = '', className = '' }) => {
+  const url = resolveServiceImage(src);
+  const { ref, src: imgSrc, status, onLoad, onError } = useImageStatus(url);
+  const theme = serviceTheme(category);
+  return (
+    <div className={`relative overflow-hidden ${className}`}
+      style={{ background: `linear-gradient(135deg, ${theme.from}, ${theme.to})` }}>
+      {status !== 'error' && (
+        <img ref={ref} src={imgSrc} alt={alt} loading="lazy" decoding="async" onLoad={onLoad} onError={onError}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${status === 'ok' ? 'opacity-100' : 'opacity-0'}`} />
+      )}
+      {status === 'loading' && <div className="absolute inset-0 animate-pulse bg-white/10" aria-hidden="true" />}
+      {status === 'error' && (
+        <div className="absolute inset-0 flex items-center justify-center select-none" aria-hidden="true">
+          <span className="drop-shadow">{theme.emoji}</span>
+        </div>
+      )}
+    </div>
+  );
 };
 
 /* ─── SHARED FORM COMPONENTS ─────────────────────────────────────── */
@@ -184,10 +233,11 @@ const ModalSheet = ({ children, onClose, wide = false }) => {
 };
 
 /* ─── CONFIRM DELETE MODAL ────────────────────────────────────────── */
-const DeleteModal = ({ item, type = 'service', onConfirm, onClose, t }) => {
+const DeleteModal = ({ item, type = 'service', onConfirm, onClose, t, busy = false }) => {
   if (!item) return null;
+  const close = () => { if (!busy) onClose(); };
   return (
-    <ModalSheet onClose={onClose}>
+    <ModalSheet onClose={close}>
       <div style={{ background: t.card, border: t.cardBorder }} className="p-6 rounded-t-3xl sm:rounded-3xl space-y-5">
         <div className="flex flex-col items-center text-center gap-3">
           <div className="w-16 h-16 rounded-2xl flex items-center justify-center relative" style={{ background: 'rgba(239,68,68,0.12)' }}>
@@ -202,7 +252,9 @@ const DeleteModal = ({ item, type = 'service', onConfirm, onClose, t }) => {
               Delete "{item.name}"?
             </h3>
             <p className="text-xs mt-1.5 max-w-sm mx-auto leading-relaxed" style={{ color: t.txtMuted }}>
-              Are you sure you want to remove this {type}? This record will be erased from the system catalog.
+              {type === 'service'
+                ? 'Are you sure you want to remove this service? If it already has bookings, it will be deactivated instead, so booking history and receipts stay intact.'
+                : `Are you sure you want to remove this ${type}? This record will be erased from the system catalog.`}
             </p>
           </div>
         </div>
@@ -217,16 +269,16 @@ const DeleteModal = ({ item, type = 'service', onConfirm, onClose, t }) => {
         </div>
 
         <div className="flex items-center gap-2.5 pt-1">
-          <button onClick={onClose}
-            className="flex-1 py-3 rounded-xl text-xs font-bold transition-all hover:opacity-80 active:scale-95"
+          <button onClick={close} disabled={busy}
+            className="flex-1 py-3 rounded-xl text-xs font-bold transition-all hover:opacity-80 active:scale-95 disabled:opacity-50"
             style={{ background: t.inner, border: t.innerBorder, color: t.txtSub }}>
             Cancel
           </button>
-          <button onClick={onConfirm}
-            className="flex-1 py-3 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 active:scale-95 shadow-lg flex items-center justify-center gap-1.5"
+          <button onClick={onConfirm} disabled={busy} aria-busy={busy}
+            className="flex-1 py-3 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 active:scale-95 shadow-lg flex items-center justify-center gap-1.5 disabled:opacity-70"
             style={{ background: 'linear-gradient(135deg,#dc2626,#ef4444)' }}>
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Yes, Delete</span>
+            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+            <span>{busy ? 'Deleting…' : 'Yes, Delete'}</span>
           </button>
         </div>
       </div>
@@ -255,8 +307,13 @@ const Toast = ({ msg, type = 'success' }) => (
 /* ════════════════════════════════════════════════════════════════════
    SERVICES SUBMENU TAB MODULE
 ════════════════════════════════════════════════════════════════════ */
-const ServicesTab = ({ t, isDark }) => {
-  const [services, setServices]         = useState(INITIAL_SERVICES);
+const ServicesTab = ({ t, isDark, onCountChange }) => {
+  const [services, setServices]         = useState([]);
+  const [loading, setLoading]           = useState(true);
+  const [loadError, setLoadError]       = useState('');
+  const [saving, setSaving]             = useState(false);
+  const [deleting, setDeleting]         = useState(false);
+  const [togglingId, setTogglingId]     = useState(null);
   const [search, setSearch]             = useState('');
   const [filterCat, setFilterCat]       = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
@@ -267,24 +324,56 @@ const ServicesTab = ({ t, isDark }) => {
   const [toast, setToast]               = useState(null);
   const [viewItem, setViewItem]         = useState(null);
 
-  const EMPTY = { name: '', category: 'Massage Therapy', price: '', duration: '', description: '', status: 'active' };
+  const EMPTY = { name: '', category: 'Massage Therapy', price: '', duration: '', image: '', description: '', status: 'active' };
   const [form, setForm]     = useState(EMPTY);
   const [errors, setErrors] = useState({});
 
-  const showToast = useCallback((msg, type = 'success') => {
+  const toastTimer = React.useRef(null);
+  const showToast = useCallback((msg, type = 'success', ms = 2800) => {
+    clearTimeout(toastTimer.current);
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 2800);
+    toastTimer.current = setTimeout(() => setToast(null), ms);
   }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   const accentColor = isDark ? '#34d399' : '#0a3d30';
 
+  const loadServices = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await API.get('/admin/services');
+      const list = Array.isArray(res.data) ? res.data : (res.data?.services || []);
+      setServices(list.map(normalizeService));
+    } catch (err) {
+      setLoadError(err.response?.data?.message || 'We could not load the services. Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadServices(); }, [loadServices]);
+  useEffect(() => { if (!loading && !loadError) onCountChange?.(services.length); }, [services.length, loading, loadError, onCountChange]);
+
+  // Editing a field clears its error message.
+  const setField = (key, value) => {
+    setForm(f => ({ ...f, [key]: value }));
+    setErrors(e => (e[key] ? { ...e, [key]: undefined } : e));
+  };
+
+  // Filter chips / select: base categories + any category already in the DB.
+  const categoryOptions = useMemo(() => {
+    const extra = services.map(s => s.category).filter(c => c && !BASE_CATEGORIES.includes(c));
+    return [...BASE_CATEGORIES, ...Array.from(new Set(extra)).sort()];
+  }, [services]);
+
   const filtered = useMemo(() => {
-    return services.filter(s => {
-      const q = search.toLowerCase().trim();
-      return (filterCat === 'All' || s.category === filterCat)
-        && (filterStatus === 'All' || s.status === filterStatus)
-        && (!q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.description.toLowerCase().includes(q));
-    });
+    const q = search.toLowerCase().trim();
+    return services.filter(s =>
+      (filterCat === 'All' || s.category === filterCat)
+      && (filterStatus === 'All' || s.status === filterStatus)
+      && (!q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.description.toLowerCase().includes(q))
+    );
   }, [services, search, filterCat, filterStatus]);
 
   const stats = useMemo(() => {
@@ -297,53 +386,119 @@ const ServicesTab = ({ t, isDark }) => {
 
   const openAdd = () => { setForm(EMPTY); setErrors({}); setEditing(null); setModalOpen(true); };
   const openEdit = (svc) => {
-    setForm({ ...svc, price: String(svc.price), duration: String(svc.duration) });
+    setForm({ ...svc, price: String(svc.price), duration: String(svc.duration), image: svc.image || '', description: svc.description || '' });
     setErrors({}); setEditing(svc.id); setModalOpen(true);
   };
+  const closeForm = useCallback(() => { if (!saving) setModalOpen(false); }, [saving]);
 
   const validate = () => {
     const e = {};
-    if (!form.name.trim()) e.name = 'Service name is required.';
-    else if (form.name.trim().length < 3) e.name = 'Name must be at least 3 characters.';
+    const name = form.name.trim();
+    if (!name) e.name = 'Service name is required.';
+    else if (name.length < SVC_LIMITS.nameMin) e.name = `Name must be at least ${SVC_LIMITS.nameMin} characters.`;
+    else if (name.length > SVC_LIMITS.nameMax) e.name = `Name must be ${SVC_LIMITS.nameMax} characters or fewer.`;
+    else if (services.some(s => s.id !== editing && s.name.trim().toLowerCase() === name.toLowerCase())) e.name = 'A service with this name already exists.';
 
-    if (!form.category) e.category = 'Please select a category.';
+    const category = form.category.trim();
+    if (!category) e.category = 'Please select a category.';
+    else if (category.length > SVC_LIMITS.categoryMax) e.category = `Category must be ${SVC_LIMITS.categoryMax} characters or fewer.`;
 
-    const numPrice = Number(form.price);
-    if (!form.price || isNaN(numPrice) || numPrice <= 0) e.price = 'Price must be a valid amount greater than 0.';
+    const price = Number(form.price);
+    if (String(form.price).trim() === '' || Number.isNaN(price)) e.price = 'Enter a price.';
+    else if (price < 0 || price > SVC_LIMITS.priceMax) e.price = 'Price must be between ₱0 and ₱1,000,000.';
 
-    const numDuration = Number(form.duration);
-    if (!form.duration || isNaN(numDuration) || numDuration <= 0) e.duration = 'Duration must be in minutes.';
+    const duration = Number(form.duration);
+    if (String(form.duration).trim() === '' || !Number.isInteger(duration)) e.duration = 'Enter the duration in whole minutes.';
+    else if (duration < SVC_LIMITS.durMin || duration > SVC_LIMITS.durMax) e.duration = `Duration must be ${SVC_LIMITS.durMin}–${SVC_LIMITS.durMax} minutes.`;
 
-    if (!form.description.trim()) e.description = 'Service description is required.';
+    const image = form.image.trim();
+    if (image.length > SVC_LIMITS.imageMax) e.image = `Photo link must be ${SVC_LIMITS.imageMax} characters or fewer.`;
+    else if (image && !IMAGE_LINK_RE.test(image)) e.image = 'Photo link must start with http://, https://, / or storage/.';
+
+    const desc = form.description.trim();
+    if (!desc) e.description = 'Service description is required.';
+    else if (desc.length > SVC_LIMITS.descMax) e.description = `Description must be ${SVC_LIMITS.descMax} characters or fewer.`;
 
     return e;
   };
 
-  const handleSave = () => {
+  const toPayload = (f) => ({
+    name: f.name.trim(),
+    category: f.category.trim(),
+    price: Number(f.price),
+    duration: Number(f.duration),
+    image: f.image.trim() || null,
+    description: f.description.trim(),
+    status: f.status,
+  });
+
+  const handleSave = async () => {
+    if (saving) return;
     const e = validate();
     setErrors(e);
     if (Object.keys(e).length > 0) return;
 
-    const payload = { ...form, price: Number(form.price), duration: Number(form.duration) };
-    if (editing) {
-      setServices(prev => prev.map(s => s.id === editing ? { ...payload, id: editing } : s));
-      showToast('Service updated successfully.');
-    } else {
-      setServices(prev => [{ ...payload, id: Date.now() }, ...prev]);
-      showToast('New service created.');
+    setSaving(true);
+    try {
+      const payload = toPayload(form);
+      const res = editing
+        ? await API.put(`/admin/services/${editing}`, payload)
+        : await API.post('/admin/services', payload);
+      const saved = normalizeService(res.data?.service || { ...payload, id: editing });
+      setServices(prev => editing ? prev.map(s => s.id === editing ? saved : s) : [saved, ...prev]);
+      showToast(editing ? 'Service updated successfully.' : 'New service created.');
+      setModalOpen(false);
+    } catch (err) {
+      if (err.response?.status === 422) {
+        setErrors(firstErrors(err.response.data?.errors));
+        showToast('Please fix the highlighted fields.', 'error');
+      } else {
+        showToast(err.response?.data?.message || 'Could not save the service. Please try again.', 'error');
+      }
+    } finally {
+      setSaving(false);
     }
-    setModalOpen(false);
   };
 
-  const handleDelete = () => {
-    setServices(prev => prev.filter(s => s.id !== deleteTarget.id));
-    showToast('Service deleted.', 'success');
-    setDeleteTarget(null);
+  const handleDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      const res = await API.delete(`/admin/services/${deleteTarget.id}`);
+      if (res.data?.deactivated) {
+        const updated = normalizeService(res.data.service || { ...deleteTarget, status: 'inactive' });
+        setServices(prev => prev.map(s => s.id === deleteTarget.id ? updated : s));
+        showToast('Has bookings, so it was deactivated instead of deleted.', 'success', 5200);
+      } else {
+        setServices(prev => prev.filter(s => s.id !== deleteTarget.id));
+        showToast('Service deleted.');
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Could not delete the service. Please try again.', 'error');
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  const toggleStatus = (id) => {
-    setServices(prev => prev.map(s => s.id === id ? { ...s, status: s.status === 'active' ? 'inactive' : 'active' } : s));
-    showToast('Service status updated.');
+  const toggleStatus = async (id) => {
+    const svc = services.find(s => s.id === id);
+    if (!svc || togglingId) return;
+    const next = { ...svc, status: svc.status === 'active' ? 'inactive' : 'active' };
+    setTogglingId(id);
+    setServices(prev => prev.map(s => s.id === id ? next : s));
+    setViewItem(v => (v && v.id === id ? next : v));
+    try {
+      await API.put(`/admin/services/${id}`, toPayload({ ...next, price: String(next.price), duration: String(next.duration), image: next.image || '', description: next.description || '' }));
+      showToast(`Service marked ${next.status}.`);
+    } catch (err) {
+      setServices(prev => prev.map(s => s.id === id ? svc : s));
+      setViewItem(v => (v && v.id === id ? svc : v));
+      const first = Object.values(firstErrors(err.response?.data?.errors))[0];
+      showToast(first || err.response?.data?.message || 'Could not update the status.', 'error');
+    } finally {
+      setTogglingId(null);
+    }
   };
 
   const catStyle = (cat) => {
@@ -354,7 +509,7 @@ const ServicesTab = ({ t, isDark }) => {
   return (
     <div className="space-y-4">
       <AnimatePresence>{toast && <Toast msg={toast.msg} type={toast.type} />}</AnimatePresence>
-      <DeleteModal item={deleteTarget} type="service" onConfirm={handleDelete} onClose={() => setDeleteTarget(null)} t={t} />
+      <DeleteModal item={deleteTarget} type="service" busy={deleting} onConfirm={handleDelete} onClose={() => setDeleteTarget(null)} t={t} />
 
       {/* KPI STRIP */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -416,8 +571,18 @@ const ServicesTab = ({ t, isDark }) => {
             </div>
 
             <button
+              onClick={loadServices}
+              disabled={loading}
+              className="p-2 rounded-xl transition-all hover:opacity-80 disabled:opacity-50"
+              style={{ background: t.inner, border: t.innerBorder, color: t.txtSub }}
+              title="Refresh" aria-label="Refresh services"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
               onClick={openAdd}
-              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 active:scale-95 shadow-md"
+              disabled={loading || !!loadError}
+              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 active:scale-95 shadow-md disabled:opacity-50"
               style={{ background: 'linear-gradient(135deg,#0a3d30,#0f5f4a)' }}
             >
               <Plus className="w-4 h-4" />
@@ -428,7 +593,7 @@ const ServicesTab = ({ t, isDark }) => {
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2" style={{ borderTop: `1px solid ${t.divider}` }}>
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full" style={{ scrollbarWidth: 'none' }}>
-            {CATEGORIES.map(cat => {
+            {['All', ...categoryOptions].map(cat => {
               const active = filterCat === cat;
               return (
                 <button
@@ -465,7 +630,7 @@ const ServicesTab = ({ t, isDark }) => {
 
       {/* ── MODAL 1: SERVICE CREATE / EDIT FORM MODAL ── */}
       {modalOpen && (
-        <ModalSheet onClose={() => setModalOpen(false)}>
+        <ModalSheet onClose={closeForm}>
           <div style={{ background: t.card }} className="flex flex-col h-full overflow-hidden">
             
             {/* Modal Header */}
@@ -484,7 +649,7 @@ const ServicesTab = ({ t, isDark }) => {
                   </p>
                 </div>
               </div>
-              <button onClick={() => setModalOpen(false)} className="w-8 h-8 rounded-xl flex items-center justify-center hover:opacity-80"
+              <button onClick={closeForm} disabled={saving} aria-label="Close" className="w-8 h-8 rounded-xl flex items-center justify-center hover:opacity-80 disabled:opacity-50"
                 style={{ background: t.inner, color: t.txtMuted }}>
                 <X className="w-4 h-4" />
               </button>
@@ -494,8 +659,14 @@ const ServicesTab = ({ t, isDark }) => {
             <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 max-h-[70vh]">
               
               {/* Real-time Live Card Preview Box */}
-              <div className="p-3.5 rounded-2xl border border-dashed relative overflow-hidden"
+              <div className="p-3.5 rounded-2xl border border-dashed relative overflow-hidden flex gap-3.5"
                 style={{ background: t.inner, borderColor: `${accentColor}40` }}>
+                <ServicePhoto
+                  src={IMAGE_LINK_RE.test(form.image.trim()) ? form.image.trim() : ''}
+                  category={form.category}
+                  alt="Photo preview"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl flex-shrink-0 text-2xl" />
+                <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md" style={catStyle(form.category || 'Massage Therapy')}>
                     {form.category || 'Massage Therapy'}
@@ -514,19 +685,20 @@ const ServicesTab = ({ t, isDark }) => {
                   <span className="text-[10px] font-bold" style={{ color: t.txtMuted }}>🕒 {form.duration || 60} mins</span>
                   <span className="text-xs font-black" style={{ color: t.gold }}>₱{form.price ? Number(form.price).toLocaleString() : '0'}</span>
                 </div>
+                </div>
               </div>
 
               {/* Form Input Fields */}
               <Field label="Service Title" required error={errors.name} icon={Tag}>
-                <Input t={t} icon={Tag} error={errors.name} placeholder="e.g. Aromatherapy Hot Stone Massage"
-                  value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+                <Input t={t} icon={Tag} error={errors.name} placeholder="e.g. Aromatherapy Hot Stone Massage" maxLength={SVC_LIMITS.nameMax}
+                  value={form.name} onChange={e => setField('name', e.target.value)} />
               </Field>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <Field label="Category" required error={errors.category} icon={Layers}>
                   <Select t={t} icon={Layers} error={errors.category}
-                    value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>
-                    {CATEGORIES.filter(c => c !== 'All').map(c => (
+                    value={form.category} onChange={e => setField('category', e.target.value)}>
+                    {(categoryOptions.includes(form.category) || !form.category ? categoryOptions : [...categoryOptions, form.category]).map(c => (
                       <option key={c} value={c} style={{ background: isDark ? '#161d2c' : '#ffffff', color: isDark ? '#dde6f0' : '#14181f' }}>{c}</option>
                     ))}
                   </Select>
@@ -534,7 +706,7 @@ const ServicesTab = ({ t, isDark }) => {
 
                 <Field label="Availability Status" required icon={CheckSquare}>
                   <Select t={t} icon={CheckSquare}
-                    value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>
+                    value={form.status} onChange={e => setField('status', e.target.value)}>
                     <option value="active" style={{ background: isDark ? '#161d2c' : '#ffffff', color: isDark ? '#dde6f0' : '#14181f' }}>Active (Bookable)</option>
                     <option value="inactive" style={{ background: isDark ? '#161d2c' : '#ffffff', color: isDark ? '#dde6f0' : '#14181f' }}>Inactive (Hidden)</option>
                   </Select>
@@ -543,19 +715,26 @@ const ServicesTab = ({ t, isDark }) => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <Field label="Price (₱ PHP)" required error={errors.price} icon={DollarSign} hint="Standard rate">
-                  <Input t={t} icon={DollarSign} type="number" error={errors.price} placeholder="750"
-                    value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} />
+                  <Input t={t} icon={DollarSign} type="number" inputMode="decimal" min={0} max={SVC_LIMITS.priceMax} step="0.01" error={errors.price} placeholder="750"
+                    value={form.price} onChange={e => setField('price', e.target.value)} />
                 </Field>
 
                 <Field label="Duration (Minutes)" required error={errors.duration} icon={Clock} hint="Session length">
-                  <Input t={t} icon={Clock} type="number" error={errors.duration} placeholder="60"
-                    value={form.duration} onChange={e => setForm({ ...form, duration: e.target.value })} />
+                  <Input t={t} icon={Clock} type="number" inputMode="numeric" min={SVC_LIMITS.durMin} max={SVC_LIMITS.durMax} step="5" error={errors.duration} placeholder="60"
+                    value={form.duration} onChange={e => setField('duration', e.target.value)} />
                 </Field>
               </div>
 
-              <Field label="Full Treatment Description" required error={errors.description} icon={FileText}>
-                <Textarea t={t} error={errors.description} placeholder="Describe the therapeutic benefits, techniques, and client expectations..."
-                  value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+              <Field label="Photo Link" error={errors.image} icon={ImageIcon} hint="https://…, /storage/… or storage/…">
+                <Input t={t} icon={ImageIcon} type="url" inputMode="url" error={errors.image} maxLength={SVC_LIMITS.imageMax}
+                  placeholder="https://images.unsplash.com/photo-…"
+                  value={form.image} onChange={e => setField('image', e.target.value)} />
+              </Field>
+
+              <Field label="Full Treatment Description" required error={errors.description} icon={FileText}
+                hint={`${form.description.length}/${SVC_LIMITS.descMax}`}>
+                <Textarea t={t} error={errors.description} maxLength={SVC_LIMITS.descMax} placeholder="Describe the therapeutic benefits, techniques, and client expectations..."
+                  value={form.description} onChange={e => setField('description', e.target.value)} />
               </Field>
 
             </div>
@@ -563,16 +742,16 @@ const ServicesTab = ({ t, isDark }) => {
             {/* Modal Footer */}
             <div className="flex items-center justify-end gap-2.5 px-5 sm:px-6 py-3.5 flex-shrink-0"
               style={{ borderTop: `1px solid ${t.divider}`, background: t.inner }}>
-              <button onClick={() => setModalOpen(false)}
-                className="px-4 py-2.5 rounded-xl text-xs font-bold transition-all hover:opacity-80"
+              <button onClick={closeForm} disabled={saving}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold transition-all hover:opacity-80 disabled:opacity-50"
                 style={{ color: t.txtSub }}>
                 Cancel
               </button>
-              <button onClick={handleSave}
-                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white transition-all active:scale-95 shadow-md"
+              <button onClick={handleSave} disabled={saving} aria-busy={saving}
+                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white transition-all active:scale-95 shadow-md disabled:opacity-70"
                 style={{ background: 'linear-gradient(135deg,#0a3d30,#0f5f4a)' }}>
-                <Save className="w-3.5 h-3.5" />
-                <span>{editing ? 'Update Service' : 'Create Service'}</span>
+                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>{saving ? 'Saving…' : editing ? 'Update Service' : 'Create Service'}</span>
               </button>
             </div>
 
@@ -585,6 +764,9 @@ const ServicesTab = ({ t, isDark }) => {
         <ModalSheet onClose={() => setViewItem(null)}>
           <div style={{ background: t.card }} className="flex flex-col h-full overflow-hidden">
             
+            <ServicePhoto src={viewItem.image} category={viewItem.category} alt={viewItem.name}
+              className="h-36 sm:h-44 w-full flex-shrink-0 text-4xl" />
+
             {/* Header Hero Banner */}
             <div className="p-5 sm:p-6 pb-4 relative overflow-hidden"
               style={{ background: `linear-gradient(135deg, ${accentColor}15, rgba(191,161,95,0.1))` }}>
@@ -596,8 +778,8 @@ const ServicesTab = ({ t, isDark }) => {
                 </span>
 
                 <div className="flex items-center gap-2">
-                  <button onClick={() => toggleStatus(viewItem.id)}
-                    className="text-[9px] font-bold px-2.5 py-1 rounded-full capitalize shadow-sm transition-all"
+                  <button onClick={() => toggleStatus(viewItem.id)} disabled={togglingId === viewItem.id}
+                    className="text-[9px] font-bold px-2.5 py-1 rounded-full capitalize shadow-sm transition-all disabled:opacity-60"
                     style={{
                       background: viewItem.status === 'active' ? `${t.success}20` : `${t.danger}18`,
                       color: viewItem.status === 'active' ? t.success : t.danger,
@@ -679,7 +861,32 @@ const ServicesTab = ({ t, isDark }) => {
       )}
 
       {/* CONTENT LISTING */}
-      {filtered.length === 0 ? (
+      {loading && services.length === 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-busy="true" aria-label="Loading services">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="rounded-2xl overflow-hidden" style={{ background: t.card, border: t.cardBorder }}>
+              <div className="h-32 animate-pulse" style={{ background: t.inner }} />
+              <div className="p-4 space-y-2.5">
+                <div className="h-3 w-1/3 rounded animate-pulse" style={{ background: t.inner }} />
+                <div className="h-4 w-2/3 rounded animate-pulse" style={{ background: t.inner }} />
+                <div className="h-3 w-full rounded animate-pulse" style={{ background: t.inner }} />
+                <div className="h-8 w-full rounded-xl animate-pulse mt-4" style={{ background: t.inner }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="p-10 text-center rounded-2xl space-y-3" style={{ background: t.card, border: t.cardBorder }}>
+          <AlertCircle className="w-10 h-10 mx-auto" style={{ color: t.danger }} />
+          <p className="text-sm font-bold" style={{ color: t.txt }}>Services could not be loaded</p>
+          <p className="text-xs max-w-sm mx-auto" style={{ color: t.txtMuted }}>{loadError}</p>
+          <button onClick={loadServices}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white"
+            style={{ background: 'linear-gradient(135deg,#0a3d30,#0f5f4a)' }}>
+            <RefreshCw className="w-3.5 h-3.5" /> Retry
+          </button>
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="p-12 text-center rounded-2xl space-y-3" style={{ background: t.card, border: t.cardBorder }}>
           <ShoppingBag className="w-10 h-10 mx-auto opacity-30" style={{ color: t.txtMuted }} />
           <p className="text-sm font-bold" style={{ color: t.txt }}>No services found</p>
@@ -697,10 +904,12 @@ const ServicesTab = ({ t, isDark }) => {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, delay: idx * 0.03 }}
-              className="p-4 rounded-2xl flex flex-col justify-between group transition-all duration-200 hover:-translate-y-1"
+              className="rounded-2xl flex flex-col justify-between group transition-all duration-200 hover:-translate-y-1 overflow-hidden"
               style={{ background: t.card, border: t.cardBorder, boxShadow: t.cardShadow }}
             >
-              <div>
+              <ServicePhoto src={svc.image} category={svc.category} alt={svc.name}
+                className={`h-32 w-full text-3xl ${svc.status === 'inactive' ? 'grayscale opacity-70' : ''}`} />
+              <div className="p-4 pb-0">
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md"
                     style={catStyle(svc.category)}>
@@ -709,7 +918,9 @@ const ServicesTab = ({ t, isDark }) => {
 
                   <button
                     onClick={() => toggleStatus(svc.id)}
-                    className="text-[9px] font-bold px-2 py-0.5 rounded-md capitalize transition-all"
+                    disabled={togglingId === svc.id}
+                    title="Toggle active / inactive"
+                    className="text-[9px] font-bold px-2 py-0.5 rounded-md capitalize transition-all disabled:opacity-60"
                     style={{
                       background: svc.status === 'active' ? `${t.success}18` : `${t.danger}15`,
                       color: svc.status === 'active' ? t.success : t.danger,
@@ -729,7 +940,7 @@ const ServicesTab = ({ t, isDark }) => {
                 </p>
               </div>
 
-              <div className="mt-4 pt-3 space-y-3" style={{ borderTop: `1px solid ${t.divider}` }}>
+              <div className="m-4 mt-4 pt-3 space-y-3" style={{ borderTop: `1px solid ${t.divider}` }}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1 text-xs" style={{ color: t.txtMuted }}>
                     <Clock className="w-3.5 h-3.5" />
@@ -753,7 +964,7 @@ const ServicesTab = ({ t, isDark }) => {
                   </button>
                   <button onClick={() => setDeleteTarget(svc)}
                     className="p-2 rounded-xl text-red-500 transition-all hover:bg-red-500/10 active:scale-95"
-                    title="Delete Service">
+                    title="Delete Service" aria-label={`Delete ${svc.name}`}>
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -775,12 +986,18 @@ const ServicesTab = ({ t, isDark }) => {
                   <th className="px-4 py-3 font-black uppercase text-[9px] tracking-wider text-right" style={{ color: t.txtMuted }}>Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y" style={{ borderColor: t.divider }}>
+              <tbody className={`divide-y ${isDark ? "divide-white/[0.07]" : "divide-black/[0.07]"}`}>
                 {filtered.map((svc) => (
                   <tr key={svc.id} className="hover:bg-slate-500/5 transition-colors">
                     <td className="px-4 py-3">
-                      <p className="font-bold text-xs" style={{ color: t.txt }}>{svc.name}</p>
-                      <p className="text-[10px] truncate max-w-xs" style={{ color: t.txtMuted }}>{svc.description}</p>
+                      <div className="flex items-center gap-3">
+                        <ServicePhoto src={svc.image} category={svc.category} alt=""
+                          className={`w-11 h-11 rounded-xl flex-shrink-0 text-lg ${svc.status === 'inactive' ? 'grayscale opacity-70' : ''}`} />
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs" style={{ color: t.txt }}>{svc.name}</p>
+                          <p className="text-[10px] truncate max-w-xs" style={{ color: t.txtMuted }}>{svc.description}</p>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-[9px] font-bold px-2 py-0.5 rounded-md uppercase" style={catStyle(svc.category)}>
@@ -790,8 +1007,8 @@ const ServicesTab = ({ t, isDark }) => {
                     <td className="px-4 py-3 font-medium" style={{ color: t.txtSub }}>{svc.duration} mins</td>
                     <td className="px-4 py-3 font-black" style={{ color: t.gold }}>₱{svc.price.toLocaleString()}</td>
                     <td className="px-4 py-3">
-                      <button onClick={() => toggleStatus(svc.id)}
-                        className="text-[9px] font-bold px-2 py-0.5 rounded-md capitalize"
+                      <button onClick={() => toggleStatus(svc.id)} disabled={togglingId === svc.id}
+                        className="text-[9px] font-bold px-2 py-0.5 rounded-md capitalize disabled:opacity-60"
                         style={{
                           background: svc.status === 'active' ? `${t.success}18` : `${t.danger}15`,
                           color: svc.status === 'active' ? t.success : t.danger,
@@ -801,15 +1018,15 @@ const ServicesTab = ({ t, isDark }) => {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button onClick={() => setViewItem(svc)} className="p-1.5 rounded-lg hover:opacity-80"
+                        <button onClick={() => setViewItem(svc)} aria-label={`View ${svc.name}`} className="p-1.5 rounded-lg hover:opacity-80"
                           style={{ background: t.inner, color: t.txtSub }}>
                           <Eye className="w-3.5 h-3.5" />
                         </button>
-                        <button onClick={() => openEdit(svc)} className="p-1.5 rounded-lg hover:opacity-80"
+                        <button onClick={() => openEdit(svc)} aria-label={`Edit ${svc.name}`} className="p-1.5 rounded-lg hover:opacity-80"
                           style={{ background: `${accentColor}18`, color: accentColor }}>
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button onClick={() => setDeleteTarget(svc)} className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-500">
+                        <button onClick={() => setDeleteTarget(svc)} aria-label={`Delete ${svc.name}`} className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-500">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -1336,9 +1553,10 @@ const AdminServices = () => {
   const activeTab = searchParams.get('tab') || 'services';
 
   const setTab = (key) => setSearchParams({ tab: key });
+  const [serviceCount, setServiceCount] = useState(null);
 
   const TABS = [
-    { key: 'services', label: 'Services', icon: ShoppingBag, count: INITIAL_SERVICES.length, desc: 'Manage all spa offerings & pricing' },
+    { key: 'services', label: 'Services', icon: ShoppingBag, count: serviceCount ?? '…', desc: 'Manage all spa offerings & pricing' },
     { key: 'offers',   label: 'Offers',   icon: Gift,        count: INITIAL_OFFERS.length,   desc: 'Promotions, packages & bundles' },
   ];
 
@@ -1408,7 +1626,7 @@ const AdminServices = () => {
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.22 }}
           >
-            {activeTab === 'services' && <ServicesTab t={t} isDark={isDark} />}
+            {activeTab === 'services' && <ServicesTab t={t} isDark={isDark} onCountChange={setServiceCount} />}
             {activeTab === 'offers'   && <OffersTab   t={t} isDark={isDark} />}
           </motion.div>
         </AnimatePresence>

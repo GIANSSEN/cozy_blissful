@@ -22,6 +22,7 @@ class Appointment extends Model
         'payment_status',
         'payment_method',
         'paymongo_session_id',
+        'checkout_started_at',
         'amount_paid',
         'paid_at',
         'service_type',
@@ -33,6 +34,7 @@ class Appointment extends Model
     protected $casts = [
         'datetime' => 'datetime',
         'paid_at' => 'datetime',
+        'checkout_started_at' => 'datetime',
         'amount_paid' => 'decimal:2',
     ];
 

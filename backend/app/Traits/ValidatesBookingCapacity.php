@@ -2,8 +2,8 @@
 
 namespace App\Traits;
 
-use App\Models\Appointment;
 use App\Models\User;
+use App\Support\SessionWindow;
 use Carbon\Carbon;
 
 /**
@@ -13,13 +13,14 @@ use Carbon\Carbon;
  *   a window [S_start, S_end] overlaps an existing booking [E_start, E_end]
  *   iff  S_start < E_end && S_end > E_start.
  *
- * Only `Pending` and `Confirmed` rows occupy capacity — In Progress sessions
- * are already inside the salon and Completed/Cancelled rows are history.
+ * A booking's treatments run back to back from one start time, so an existing
+ * booking occupies [start, start + total duration) — see SessionWindow.
  */
 trait ValidatesBookingCapacity
 {
     /**
      * Check whether a specific therapist is already engaged during the window.
+     * The booking of $ignoreAppointmentId (all its treatments) never conflicts with itself.
      */
     protected function therapistHasConflict(
         int $therapistId,
@@ -27,20 +28,9 @@ trait ValidatesBookingCapacity
         int $durationMin,
         ?int $ignoreAppointmentId = null
     ): bool {
-        $newStartMin = ((int) $newStart->format('H')) * 60 + ((int) $newStart->format('i'));
-        $newEndMin = $newStartMin + max(15, $durationMin);
+        $end = $newStart->copy()->addMinutes(max(15, $durationMin));
 
-        return Appointment::with('service')
-            ->whereIn('status', ['Pending', 'Confirmed'])
-            ->where('therapist_id', $therapistId)
-            ->onDate($newStart->toDateString())
-            ->when($ignoreAppointmentId, fn ($q) => $q->where('id', '!=', $ignoreAppointmentId))
-            ->get()
-            ->contains(function ($other) use ($newStartMin, $newEndMin) {
-                $otherStartMin = ((int) $other->datetime->format('H')) * 60 + ((int) $other->datetime->format('i'));
-                $otherDur = $other->service ? max(15, (int) $other->service->duration) : 60;
-                return $newStartMin < ($otherStartMin + $otherDur) && $newEndMin > $otherStartMin;
-            });
+        return SessionWindow::therapistConflict($therapistId, $newStart, $end, array_filter([$ignoreAppointmentId])) !== null;
     }
 
     /**
@@ -52,29 +42,15 @@ trait ValidatesBookingCapacity
         int $durationMin,
         ?int $ignoreAppointmentId = null
     ): bool {
-        $newStartMin = ((int) $newStart->format('H')) * 60 + ((int) $newStart->format('i'));
-        $newEndMin = $newStartMin + max(15, $durationMin);
+        $end = $newStart->copy()->addMinutes(max(15, $durationMin));
 
         $workingCount = User::role('therapist')
-            ->whereHas('availabilities', fn ($q) => $q->where('date', $newStart->toDateString()))
+            ->whereHas('availabilities', fn ($q) => $q->whereDate('date', $newStart->toDateString()))
             ->count();
         if ($workingCount === 0) {
             $workingCount = User::role('therapist')->count();
         }
-        $capacity = max(1, $workingCount);
 
-        $overlapCount = Appointment::with('service')
-            ->whereIn('status', ['Pending', 'Confirmed'])
-            ->onDate($newStart->toDateString())
-            ->when($ignoreAppointmentId, fn ($q) => $q->where('id', '!=', $ignoreAppointmentId))
-            ->get()
-            ->filter(function ($other) use ($newStartMin, $newEndMin) {
-                $otherStartMin = ((int) $other->datetime->format('H')) * 60 + ((int) $other->datetime->format('i'));
-                $otherDur = $other->service ? max(15, (int) $other->service->duration) : 60;
-                return $newStartMin < ($otherStartMin + $otherDur) && $newEndMin > $otherStartMin;
-            })
-            ->count();
-
-        return $overlapCount >= $capacity;
+        return SessionWindow::overlappingSessionCount($newStart, $end, array_filter([$ignoreAppointmentId])) >= max(1, $workingCount);
     }
 }

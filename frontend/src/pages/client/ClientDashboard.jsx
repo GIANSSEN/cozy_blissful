@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useCart } from '../../context/CartContext';
@@ -23,6 +23,7 @@ import {
   Home, Building2, Search,
 } from 'lucide-react';
 import { resolveServiceImage, serviceTheme } from '../../lib/serviceImage';
+import useImageStatus from '../../lib/useImageStatus';
 import {
   LIMITS, SALON_OPEN_MIN, SALON_CLOSE_MIN,
   normalizePhPhone, formatPhPhoneInput, validateDetails, validateSchedule, mapServerErrors,
@@ -88,7 +89,7 @@ const LuxuryBtn = ({ children, onClick, disabled, className = '', type = 'button
   );
 };
 
-const STEP_LABELS = ['Choose Treatment', 'Date & Time', 'Client Details & Billing', 'Confirmation'];
+const STEP_LABELS = ['Treatments', 'Date & Time', 'Your Details', 'Confirmation'];
 
 // Status styling
 const statusStyle = (status) => {
@@ -165,10 +166,9 @@ const StepIndicator = ({ step, onStepClick }) => (
 // ─── SERVICE PHOTO (with graceful fallback) ─────────────────────────────────
 const ServiceImage = ({ service, className = '', rounded = 'rounded-2xl' }) => {
   const src = resolveServiceImage(service?.image);
-  const [status, setStatus] = useState(src ? 'loading' : 'error');
+  // Also detects images already in the cache, which never fire onLoad.
+  const { ref: imgRef, src: imgSrc, status, onLoad, onError } = useImageStatus(src);
   const theme = serviceTheme(service?.category);
-
-  useEffect(() => { setStatus(src ? 'loading' : 'error'); }, [src]);
 
   return (
     <div
@@ -177,12 +177,13 @@ const ServiceImage = ({ service, className = '', rounded = 'rounded-2xl' }) => {
     >
       {status !== 'error' && (
         <img
-          src={src}
+          src={imgSrc}
           alt={service?.name ? `${service.name} treatment` : 'Treatment'}
           loading="lazy"
           decoding="async"
-          onLoad={() => setStatus('ok')}
-          onError={() => setStatus('error')}
+          ref={imgRef}
+          onLoad={onLoad}
+          onError={onError}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${status === 'ok' ? 'opacity-100' : 'opacity-0'}`}
         />
       )}
@@ -233,14 +234,71 @@ const ServiceCards = ({ services, selectedIds = [], onToggle, maxSelectable = LI
     );
   }
 
+  // "All" without a search → show the menu grouped by category (easier to scan).
+  const grouped = activeCategory === 'All' && !query.trim();
+  const sections = grouped
+    ? categories.filter((c) => c !== 'All').map((cat) => ({ cat, items: filtered.filter((s) => s.category === cat) })).filter((g) => g.items.length)
+    : [{ cat: null, items: filtered }];
+  const uncategorised = grouped ? filtered.filter((s) => !s.category) : [];
+  if (uncategorised.length) sections.push({ cat: 'Other treatments', items: uncategorised });
+
+  const renderRow = (s) => {
+    const isSelected = selectedIds.includes(s.id);
+    const disabled = !isSelected && atLimit;
+    return (
+      <button
+        key={s.id}
+        type="button"
+        onClick={() => onToggle(s.id)}
+        disabled={disabled}
+        aria-pressed={isSelected}
+        aria-label={`${s.name}, ${s.duration} minutes, ${peso(s.price)}${isSelected ? ', added to your visit' : ''}`}
+        className={`group w-full text-left flex items-stretch gap-3 sm:gap-4 p-2.5 sm:p-3 rounded-2xl border transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+          isSelected
+            ? 'border-[#bfa15f] bg-[#fbf8f1] ring-1 ring-[#bfa15f]/50 shadow-sm'
+            : disabled
+            ? 'border-slate-200/80 bg-white opacity-50 cursor-not-allowed'
+            : 'border-slate-200/80 bg-white hover:border-[#bfa15f]/60 hover:shadow-md cursor-pointer'
+        }`}
+      >
+        <ServiceImage
+          service={s}
+          rounded="rounded-xl"
+          className="w-20 h-20 sm:w-24 sm:h-24 flex-shrink-0 text-2xl [&_img]:transition-transform [&_img]:duration-500 group-hover:[&_img]:scale-105"
+        />
+        <div className="min-w-0 flex-1 flex flex-col justify-center gap-1">
+          <p className="font-bold text-[13.5px] sm:text-sm text-slate-800 leading-snug line-clamp-2">{s.name}</p>
+          {s.description && (
+            <p className="text-[11.5px] text-slate-500 leading-relaxed line-clamp-2 sm:line-clamp-1">{s.description}</p>
+          )}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] font-semibold text-slate-500">
+            <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> {s.duration} mins</span>
+            <span className="text-slate-300" aria-hidden="true">•</span>
+            <span className="font-black text-emerald-900 tabular-nums">{peso(s.price)}</span>
+          </p>
+        </div>
+        <span
+          aria-hidden="true"
+          className={`self-center flex-shrink-0 inline-flex items-center justify-center gap-1 h-9 min-w-[76px] px-3 rounded-full text-[11px] font-bold border transition-colors ${
+            isSelected
+              ? 'bg-[#062c22] border-[#062c22] text-[#e8cc8a]'
+              : 'bg-white border-slate-200 text-slate-700 group-hover:border-[#bfa15f] group-hover:text-[#8c7033]'
+          }`}
+        >
+          {isSelected ? <><Check className="w-3.5 h-3.5 stroke-[3]" /> Added</> : <><Plus className="w-3.5 h-3.5" /> Add</>}
+        </span>
+      </button>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div>
         <h3 className="text-base sm:text-lg font-black text-slate-800" style={{ fontFamily: "'Playfair Display', serif" }}>
-          Choose Treatments for One Visit
+          What would you like to book?
         </h3>
         <p className="text-xs text-slate-500 mt-0.5">
-          Pick one or more — they&apos;re booked together with one schedule and one confirmation.
+          Tap <strong className="text-slate-700">Add</strong> on one or more treatments. They&apos;re booked together in one visit.
         </p>
       </div>
 
@@ -251,17 +309,19 @@ const ServiceCards = ({ services, selectedIds = [], onToggle, maxSelectable = LI
           <input
             type="search"
             value={query}
+            maxLength={40}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search treatments (e.g. massage, pedicure)…"
+            onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }}
+            placeholder="Search treatments…"
             aria-label="Search treatments"
-            className="w-full pl-10 pr-9 h-11 rounded-2xl text-sm text-slate-800 bg-slate-50 border border-slate-200 focus:border-[#bfa15f] focus:bg-white focus:ring-2 focus:ring-[#bfa15f]/20 outline-none transition"
+            className="w-full pl-10 pr-10 h-11 rounded-2xl text-sm text-slate-800 bg-slate-50 border border-slate-200 focus:border-[#bfa15f] focus:bg-white focus:ring-2 focus:ring-[#bfa15f]/20 outline-none transition [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -280,97 +340,57 @@ const ServiceCards = ({ services, selectedIds = [], onToggle, maxSelectable = LI
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setActiveCategory(cat)}
-                  className={`snap-start min-h-[36px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                  className={`snap-start min-h-[40px] pointer-coarse:min-h-11 px-3.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
                     isActive
                       ? 'bg-[#062c22] text-[#e8cc8a] shadow-sm ring-1 ring-[#bfa15f]/40'
                       : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/80'
                   }`}
                 >
                   {cat !== 'All' && <span aria-hidden="true">{serviceTheme(cat).emoji}</span>}
-                  <span>{cat}</span>
+                  <span>{cat === 'All' ? 'All treatments' : cat}</span>
                   <span className={`text-[10px] font-black px-1.5 rounded-md ${isActive ? 'bg-white/15' : 'bg-slate-100 text-slate-500'}`}>{count}</span>
                 </button>
               );
             })}
           </div>
         )}
-      </div>
 
-      {/* Photo cards grid */}
-      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-        {filtered.map((s) => {
-          const isSelected = selectedIds.includes(s.id);
-          const disabled = !isSelected && atLimit;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => onToggle(s.id)}
-              disabled={disabled}
-              aria-pressed={isSelected}
-              aria-label={`${s.name}, ${s.duration} minutes, ${peso(s.price)}${isSelected ? ', selected' : ''}`}
-              className={`group text-left rounded-2xl overflow-hidden flex flex-col border bg-white transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
-                isSelected
-                  ? 'border-[#bfa15f] ring-2 ring-[#bfa15f]/60 shadow-lg shadow-emerald-950/10'
-                  : disabled
-                  ? 'border-slate-200/80 opacity-50 cursor-not-allowed'
-                  : 'border-slate-200/80 shadow-xs hover:shadow-md hover:-translate-y-0.5 hover:border-[#bfa15f]/60 cursor-pointer active:translate-y-0'
-              }`}
-            >
-              <div className="relative">
-                <ServiceImage
-                  service={s}
-                  rounded="rounded-none"
-                  className="aspect-[16/10] w-full [&_img]:transition-transform [&_img]:duration-500 group-hover:[&_img]:scale-105"
-                />
-                <div className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0.05) 55%, transparent)' }} />
-                {s.category && (
-                  <span className="absolute top-2.5 left-2.5 text-[9px] font-black uppercase tracking-wider px-2 py-1 rounded-lg bg-white/90 text-emerald-950 backdrop-blur-sm shadow-sm">
-                    {s.category}
-                  </span>
-                )}
-                <span
-                  className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-full flex items-center justify-center border-2 transition-all shadow-sm ${
-                    isSelected ? 'bg-[#bfa15f] border-[#bfa15f] scale-110' : 'bg-white/80 border-white backdrop-blur-sm'
-                  }`}
-                  aria-hidden="true"
-                >
-                  {isSelected ? <Check className="w-4 h-4 text-[#041e16] stroke-[3]" /> : <Plus className="w-4 h-4 text-slate-500" />}
-                </span>
-                <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 text-[10px] font-bold text-white bg-black/40 backdrop-blur-sm px-2 py-0.5 rounded-md">
-                  <Clock className="w-3 h-3" /> {s.duration} mins
-                </span>
-              </div>
-
-              <div className={`p-3.5 flex-1 flex flex-col gap-1.5 transition-colors ${isSelected ? 'bg-emerald-50/50' : ''}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-black text-sm text-slate-800 leading-snug">{s.name}</p>
-                  <p className="font-black text-sm text-emerald-900 whitespace-nowrap tabular-nums">{peso(s.price)}</p>
-                </div>
-                {s.description && (
-                  <p className="text-[11px] text-slate-500 leading-relaxed line-clamp-2">{s.description}</p>
-                )}
-                <span className={`mt-auto pt-1 text-[11px] font-bold ${isSelected ? 'text-emerald-700' : 'text-[#8c7033]'}`}>
-                  {isSelected ? '✓ Added to your visit — tap to remove' : disabled ? `Limit of ${maxSelectable} treatments reached` : '+ Add to visit'}
-                </span>
-              </div>
-            </button>
-          );
-        })}
-
-        {filtered.length === 0 && (
-          <div className="col-span-full text-center py-10 text-slate-400 text-xs bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
-            <p>No treatments match{query ? ` “${query}”` : ' this category'}.</p>
-            <button
-              type="button"
-              onClick={() => { setQuery(''); setActiveCategory('All'); }}
-              className="text-xs font-bold text-emerald-800 underline underline-offset-2 cursor-pointer"
-            >
-              Show all treatments
-            </button>
-          </div>
+        {query.trim() && (
+          <p className="text-[11px] font-semibold text-slate-500" aria-live="polite">
+            {filtered.length} {filtered.length === 1 ? 'treatment' : 'treatments'} found
+          </p>
         )}
       </div>
+
+      {/* Treatment list */}
+      {filtered.length === 0 ? (
+        <div className="text-center py-10 text-slate-400 text-xs bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+          <p>No treatments match{query ? ` “${query}”` : ' this category'}.</p>
+          <button
+            type="button"
+            onClick={() => { setQuery(''); setActiveCategory('All'); }}
+            className="text-xs font-bold text-emerald-800 underline underline-offset-2 cursor-pointer"
+          >
+            Show all treatments
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {sections.map(({ cat, items }) => (
+            <section key={cat || 'results'} aria-label={cat || 'Treatments'}>
+              {cat && (
+                <h4 className="flex items-center gap-2 mb-2.5 text-[11px] font-black uppercase tracking-[0.14em] text-slate-500">
+                  <span aria-hidden="true">{serviceTheme(cat).emoji}</span> {cat}
+                  <span className="font-bold text-slate-400 normal-case tracking-normal">· {items.length}</span>
+                </h4>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                {items.map(renderRow)}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
 
       {/* Selection summary */}
       {selected.length > 0 && (
@@ -1963,6 +1983,10 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
 
       if (status === 429) {
         setError(body.message || 'You are booking too quickly. Please wait a moment and try again.');
+      } else if (body.error_code === 'ACTIVE_BOOKINGS_LIMIT_REACHED') {
+        setError(body.message);
+      } else if (status >= 500) {
+        setError('Something went wrong on our side and nothing was booked. Please try again in a moment.');
       } else if (!err?.response) {
         setError('No connection to the booking server. Check your internet and try again — nothing was booked.');
       } else if (errs.datetime) {
@@ -1988,7 +2012,6 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
   };
 
   const stepHint = () => {
-    if (step === 0 && selectedServices.length === 0) return 'Select at least one treatment to continue.';
     if (step === 0 && visitTooLong) return 'This visit is too long for one day — remove a treatment.';
     if (step === 1 && !selectedDate) return 'Choose a date to view real-time availability.';
     if (step === 1 && !selectedTime) return loadingSlots ? 'Loading slots…' : 'Pick an open time slot to continue.';
@@ -2151,19 +2174,19 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
               </p>
             )}
 
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:gap-4">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-4">
               <button
                 type="button"
                 onClick={handleBack}
                 disabled={step === 0 || submitting}
                 aria-label="Go back to previous step"
-                className={`${step === 0 ? 'max-sm:hidden sm:invisible' : ''} flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-500 transition-all hover:text-slate-800 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed border border-slate-200 bg-white min-h-[44px] w-full sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400`}
+                className={`${step === 0 ? 'max-sm:hidden sm:invisible' : ''} order-2 sm:order-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-500 transition-all hover:text-slate-800 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed border border-slate-200 bg-white min-h-[48px] sm:min-h-[44px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400`}
               >
                 <ChevronLeft className="w-3.5 h-3.5" /> Back
               </button>
 
               {/* Running visit summary — keeps context visible on every step */}
-              <div className="flex-1 min-w-0 flex items-center justify-center sm:justify-end gap-3 text-xs" aria-live="polite">
+              <div className="order-1 sm:order-2 basis-full sm:basis-auto flex-1 min-w-0 flex items-center justify-between sm:justify-end gap-3 text-xs pb-1 sm:pb-0" aria-live="polite">
                 {selectedServices.length > 0 ? (
                   <>
                     <span className="text-slate-500 truncate">
@@ -2173,12 +2196,12 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
                     <span className="font-black text-emerald-900 tabular-nums whitespace-nowrap">{peso(totalPrice)}</span>
                   </>
                 ) : (
-                  <span className="text-slate-400">No treatments selected yet</span>
+                  <span className="text-slate-500 font-semibold">Add at least one treatment to continue</span>
                 )}
               </div>
 
               {step < 2 ? (
-                <LuxuryBtn onClick={validatedNext} disabled={!canNext()} className="w-full sm:w-auto min-h-[48px] sm:min-h-[44px]">
+                <LuxuryBtn onClick={validatedNext} disabled={!canNext()} className="order-3 flex-1 sm:flex-none min-h-[48px] sm:min-h-[44px]">
                   {loadingSlots && step === 1 ? (
                     <><span className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin" /> Loading slots…</>
                   ) : (
@@ -2186,7 +2209,7 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
                   )}
                 </LuxuryBtn>
               ) : (
-                <LuxuryBtn onClick={handleSubmit} disabled={submitting} className="w-full sm:w-auto min-h-[48px] sm:min-h-[44px]">
+                <LuxuryBtn onClick={handleSubmit} disabled={submitting} className="order-3 flex-1 sm:flex-none min-h-[48px] sm:min-h-[44px]">
                   {submitting ? (
                     <>
                       <span className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin" />
@@ -2273,6 +2296,17 @@ const ClientDashboard = () => {
   };
 
   useEffect(() => { fetchDashboardData(); }, []);
+
+  // "Try paying again" from the PayMongo cancel page lands here with ?pay=<booking id>.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const payId = Number(searchParams.get('pay'));
+    if (!payId) return;
+    setPaymentTarget({ id: payId });
+    const next = new URLSearchParams(searchParams);
+    next.delete('pay');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -2606,7 +2640,7 @@ const ClientDashboard = () => {
                   aria-label={`Pay ${clientMethodLabel(nextSession.payment_method)} online for booking ${String(nextSession.id).padStart(5, '0')}`}
                   className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 transition cursor-pointer flex items-center justify-center gap-1.5 shadow-sm min-h-[44px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
                 >
-                  <Wallet className="w-3.5 h-3.5 flex-shrink-0" /> Pay Online
+                  <Wallet className="w-3.5 h-3.5 flex-shrink-0" /> {nextSession.payment_status === 'awaiting_payment' ? 'Continue payment' : 'Pay Online'}
                 </button>
               )}
               <button
@@ -2981,7 +3015,7 @@ const ClientDashboard = () => {
                               </span>
                             ) : b.payment_status === 'awaiting_payment' ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-800 bg-sky-100/80 px-3 py-1 rounded-full border border-sky-300 max-w-full">
-                                <Clock className="w-3.5 h-3.5 text-sky-600 flex-shrink-0" /> Awaiting Payment Confirmation
+                                <Clock className="w-3.5 h-3.5 text-sky-600 flex-shrink-0" /> Online payment started — not finished yet
                               </span>
                             ) : normalizeClientMethod(b.payment_method) === 'cash' ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 bg-amber-100/80 px-3 py-1 rounded-full border border-amber-300 max-w-full">
@@ -3058,7 +3092,7 @@ const ClientDashboard = () => {
                                   className="w-full sm:w-auto sm:flex-1 flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-extrabold text-white bg-sky-700 hover:bg-sky-800 transition cursor-pointer shadow-xs min-h-[44px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
                                 >
                                   <Wallet className="w-3.5 h-3.5 flex-shrink-0" />
-                                  <span className="text-center leading-snug">Pay Online with {clientMethodLabel(b.payment_method)} (₱{Number(b.service_price || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })})</span>
+                                  <span className="text-center leading-snug">{b.payment_status === 'awaiting_payment' ? 'Continue payment' : `Pay online with ${clientMethodLabel(b.payment_method)}`} (₱{Number(b.service_price || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })})</span>
                                 </button>
                               )}
                               {b.payment_status !== 'paid' && normalizeClientMethod(b.payment_method) === 'cash' && (
@@ -3311,10 +3345,9 @@ const ClientDashboard = () => {
           <PaymentModal
             appointment={paymentTarget}
             onClose={() => setPaymentTarget(null)}
-            onSuccess={() => {
-              setPaymentTarget(null);
+            onPaid={() => {
               fetchDashboardData();
-              showToast('✅ Payment submitted! Your appointment is now confirmed.', 'success');
+              showToast('This booking is already paid — nothing more to do.', 'success');
             }}
           />
         )}

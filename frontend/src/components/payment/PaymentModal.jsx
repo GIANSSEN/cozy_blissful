@@ -1,353 +1,423 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
-  X, Wallet, QrCode, Smartphone,
-  ShieldCheck, Loader2, ExternalLink, AlertCircle,
-  CheckCircle, Info,
+  X, Wallet, QrCode, Smartphone, ShieldCheck, Loader2, AlertCircle,
+  CheckCircle2, Clock, Lock, ArrowRight, RefreshCw, Banknote, Info,
 } from 'lucide-react';
-import { createCheckoutSession, simulateTestPayment, PAYMENT_METHODS } from '../../api/paymongo';
+import {
+  getPaymentSummary, createCheckoutSession, simulateTestPayment,
+  PAYMENT_METHODS, PAYMENT_METHOD_LIST, PAYMENT_SANDBOX_ENABLED,
+  defaultMethodFor, formatPeso, formatSchedule, bookingRef, paymentErrorMessage,
+} from '../../api/paymongo';
 
-// ─── Payment Method Option Card ───────────────────────────────────────────────
-const MethodCard = ({ method, selected, onSelect }) => {
-  const meta = PAYMENT_METHODS[method.id] || {};
-  const isSelected = selected === method.id;
+const METHOD_ICON = { gcash: Smartphone, paymaya: Wallet, qrph: QrCode };
 
-  const iconMap = {
-    gcash:   <Smartphone className="w-5 h-5" />,
-    paymaya: <Wallet className="w-5 h-5" />,
-    qrph:    <QrCode className="w-5 h-5" />,
+const STEPS = ['Review', 'Choose method', 'Approve & done'];
+
+const NEXT_STEPS = {
+  gcash: [
+    'We open PayMongo’s secure checkout page.',
+    'Log in to GCash and approve the exact amount shown.',
+    'You return here automatically and your booking is marked paid.',
+  ],
+  paymaya: [
+    'We open PayMongo’s secure checkout page.',
+    'Log in to Maya and approve the exact amount shown.',
+    'You return here automatically and your booking is marked paid.',
+  ],
+  qrph: [
+    'We open PayMongo’s secure checkout page with a QR code.',
+    'Scan it with any bank or e-wallet app (BDO, BPI, GCash, Maya…) and confirm.',
+    'Keep the page open — it confirms on its own once the payment lands.',
+  ],
+};
+
+const timeLeft = (iso) => {
+  if (!iso) return '';
+  const mins = Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 60000));
+  return mins <= 1 ? 'less than a minute' : `${mins} minutes`;
+};
+
+// ─── Small building blocks ───────────────────────────────────────────────────
+
+const Stepper = ({ current }) => (
+  <ol className="flex items-center gap-1.5 mt-4" aria-label="Payment progress">
+    {STEPS.map((label, i) => {
+      const done = i < current;
+      const active = i === current;
+      return (
+        <li key={label} className="flex items-center gap-1.5 flex-1 min-w-0">
+          <span
+            className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black flex-shrink-0 ${
+              done ? 'bg-[#bfa15f] text-[#062c22]' : active ? 'bg-white text-[#062c22]' : 'bg-white/15 text-white/60'
+            }`}
+            aria-current={active ? 'step' : undefined}
+          >
+            {done ? <CheckCircle2 className="w-3.5 h-3.5" /> : i + 1}
+          </span>
+          <span className={`text-[10px] font-bold truncate ${active ? 'text-white' : 'text-emerald-200/60'}`}>{label}</span>
+          {i < STEPS.length - 1 && <span className="hidden sm:block flex-1 h-px bg-white/15" />}
+        </li>
+      );
+    })}
+  </ol>
+);
+
+const Notice = ({ tone = 'info', icon: Icon = Info, title, children }) => {
+  const tones = {
+    info: 'bg-sky-50 border-sky-200 text-sky-900',
+    warn: 'bg-amber-50 border-amber-200 text-amber-900',
+    error: 'bg-red-50 border-red-200 text-red-800',
+    ok: 'bg-emerald-50 border-emerald-200 text-emerald-900',
   };
-
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(method.id)}
-      className="w-full flex items-center gap-3 p-3.5 rounded-2xl text-left transition-all cursor-pointer"
-      style={{
-        background: isSelected
-          ? `linear-gradient(135deg, ${meta.bg || '#e8f9ef'}, ${meta.bg || '#e8f9ef'}cc)`
-          : 'rgba(255,255,255,0.7)',
-        border: isSelected
-          ? `2px solid ${meta.color || '#00b14f'}`
-          : '2px solid rgba(0,0,0,0.06)',
-        boxShadow: isSelected
-          ? `0 4px 16px ${meta.color || '#00b14f'}22`
-          : '0 2px 8px rgba(0,0,0,0.04)',
-        transform: isSelected ? 'scale(1.01)' : 'scale(1)',
-      }}
-    >
-      <div
-        className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-        style={{
-          background: isSelected ? meta.color || '#00b14f' : 'rgba(0,0,0,0.06)',
-          color: isSelected ? '#fff' : meta.color || '#374151',
-        }}
-      >
-        {iconMap[method.id] || <Wallet className="w-5 h-5" />}
+    <div className={`flex items-start gap-2.5 p-3.5 rounded-2xl border text-xs leading-relaxed ${tones[tone]}`} role={tone === 'error' ? 'alert' : 'status'}>
+      <Icon className="w-4 h-4 flex-shrink-0 mt-0.5" />
+      <div className="min-w-0">
+        {title && <p className="font-bold mb-0.5">{title}</p>}
+        <div className="opacity-90">{children}</div>
       </div>
-      <div className="flex-1 min-w-0">
-        <p className="font-bold text-sm" style={{ color: isSelected ? meta.color : '#1a1a2e' }}>
-          {method.label}
-        </p>
-        <p className="text-[10px] text-slate-500 truncate">{method.description}</p>
-      </div>
-      <div
-        className="w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all"
-        style={{
-          borderColor: isSelected ? meta.color || '#00b14f' : '#cbd5e1',
-          background: isSelected ? meta.color || '#00b14f' : 'transparent',
-        }}
-      >
-        {isSelected && <CheckCircle className="w-3 h-3 text-white" />}
-      </div>
-    </button>
+    </div>
   );
 };
 
-// ─── QR Ph Info Banner ────────────────────────────────────────────────────────
-const QRPhBanner = () => (
-  <div
-    className="flex items-start gap-2.5 p-3 rounded-2xl text-xs"
-    style={{ background: 'rgba(108,52,131,0.06)', border: '1px solid rgba(108,52,131,0.15)' }}
-  >
-    <Info className="w-4 h-4 text-purple-700 flex-shrink-0 mt-0.5" />
-    <div className="text-slate-600 leading-relaxed">
-      <span className="font-bold text-purple-800">QR Ph (InstaPay / PESONet)</span> — You will be
-      redirected to PayMongo where a QR code will appear. Scan it with any Philippine banking app
-      (BDO, BPI, Metrobank, UnionBank, GCash, Maya, etc.). Payment is confirmed automatically once scanned.
-    </div>
-  </div>
-);
+const MethodOption = ({ method, selected, onSelect, disabled }) => {
+  const Icon = METHOD_ICON[method.id] || Wallet;
+  const isOn = selected === method.id;
+  return (
+    <label
+      className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-all ${
+        isOn ? 'bg-white shadow-md' : 'bg-white/70 border-slate-200 hover:border-slate-300'
+      } ${disabled ? 'opacity-60 pointer-events-none' : ''}`}
+      style={isOn ? { borderColor: method.color } : undefined}
+    >
+      <input
+        type="radio"
+        name="paymongo-method"
+        value={method.id}
+        checked={isOn}
+        onChange={() => onSelect(method.id)}
+        className="sr-only"
+      />
+      <span
+        className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+        style={{ background: isOn ? method.color : `${method.color}14`, color: isOn ? '#fff' : method.color }}
+      >
+        <Icon className="w-5 h-5" />
+      </span>
+      <span className="flex-1 min-w-0">
+        <span className="block font-bold text-sm text-slate-900">{method.label}</span>
+        <span className="block text-[11px] text-slate-500">{method.description}</span>
+      </span>
+      <span
+        className="w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0"
+        style={{ borderColor: isOn ? method.color : '#cbd5e1' }}
+        aria-hidden="true"
+      >
+        {isOn && <span className="w-2.5 h-2.5 rounded-full" style={{ background: method.color }} />}
+      </span>
+    </label>
+  );
+};
 
-// ─── Payment Methods List ─────────────────────────────────────────────────────
-const ONLINE_METHODS = [
-  { id: 'gcash',   label: 'GCash',           description: 'Pay via GCash e-wallet — instant and secure' },
-  { id: 'paymaya', label: 'Maya',             description: 'Pay via Maya (formerly PayMaya) wallet' },
-  { id: 'qrph',    label: 'QR Ph (InstaPay)', description: 'Scan QR with any Philippine banking app' },
-];
+// ─── Modal ───────────────────────────────────────────────────────────────────
 
-// ─── PayMongo Payment Modal ───────────────────────────────────────────────────
-export default function PaymentModal({ appointment, onClose, onSuccess }) {
-  const [selected, setSelected]   = useState('gcash');
-  const [loading, setLoading]     = useState(false);
-  const [error, setError]         = useState('');
+/**
+ * PayMongo payment modal.
+ *
+ * The amount is always read from the server (/payment/summary) — never from the
+ * card the client clicked — so the client sees exactly what PayMongo will charge.
+ *
+ * Props: appointment ({ id, payment_method? }), onClose(), onPaid() — called when
+ * the booking turns out to be already paid (e.g. paid in another tab).
+ */
+export default function PaymentModal({ appointment, onClose, onPaid, onSuccess }) {
+  const apptId = appointment?.id;
+  const [summary, setSummary] = useState(null);
+  const [loadState, setLoadState] = useState('loading'); // loading | ready | error
+  const [loadError, setLoadError] = useState('');
+  const [method, setMethod] = useState(() => defaultMethodFor(appointment?.payment_method));
+  const [phase, setPhase] = useState('idle'); // idle | redirecting | simulating
+  const [error, setError] = useState('');
+  const dialogRef = useRef(null);
+  const busy = phase !== 'idle';
 
-  const price = Number(appointment?.total_price || appointment?.service_price || appointment?.service?.price || 0);
-  const isMulti = appointment?.is_multi_service || (appointment?.services && appointment?.services.length > 1);
-  const serviceName = isMulti
-    ? `Multi-Service Package (${appointment.services.length} Treatments)`
-    : (appointment?.service_name || appointment?.service?.name || appointment?.service || 'Spa Treatment');
-  const formattedPrice = price > 0
-    ? `₱${price.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
-    : '—';
+  const load = useCallback(async () => {
+    if (!apptId) {
+      setLoadState('error');
+      setLoadError('We could not find this booking.');
+      return;
+    }
+    setLoadState('loading');
+    setLoadError('');
+    try {
+      const data = await getPaymentSummary(apptId);
+      setSummary(data);
+      setLoadState('ready');
+    } catch (err) {
+      setLoadError(paymentErrorMessage(err, 'We could not load what is owed on this booking.'));
+      setLoadState('error');
+    }
+  }, [apptId]);
 
-  const [simulating, setSimulating] = useState(false);
+  useEffect(() => { load(); }, [load]);
+
+  const close = useCallback(() => { if (!busy) onClose?.(); }, [busy, onClose]);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', onKey);
+    dialogRef.current?.focus();
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close]);
+
+  const isPaid = summary?.payment_status === 'paid';
+  const canPay = loadState === 'ready' && summary?.can_pay_online && !isPaid;
+  // Dev-only shortcut: works even when PayMongo itself is unavailable.
+  const canSimulate = PAYMENT_SANDBOX_ENABLED && loadState === 'ready' && !isPaid && Number(summary?.amount_due) > 0;
+  const payableItems = (summary?.items || []).filter((i) => i.payable);
+  const settledItems = (summary?.items || []).filter((i) => !i.payable);
+  const selected = PAYMENT_METHODS[method] || PAYMENT_METHODS.gcash;
+  const step = isPaid ? 3 : busy ? 2 : canPay ? 1 : 0;
 
   const handlePay = async () => {
-    setLoading(true);
+    if (!canPay || busy) return;
     setError('');
+    setPhase('redirecting');
     try {
-      const data = await createCheckoutSession({
-        appointmentId:      appointment.id,
-        appointmentIds:     appointment.appointment_ids || (appointment.services?.map(s => s.id).filter(Boolean)),
-        paymentMethodTypes: [selected],
-      });
-
-      if (!data?.checkout_url) {
-        throw new Error('No checkout URL returned from PayMongo. Please try again.');
-      }
-
-      // Redirect to PayMongo hosted checkout
-      window.location.href = data.checkout_url;
+      const data = await createCheckoutSession({ appointmentId: apptId, paymentMethodTypes: [method] });
+      if (!data?.checkout_url) throw new Error('PayMongo did not return a payment page. Please try again.');
+      window.location.assign(data.checkout_url);
     } catch (err) {
-      let msg = 'Failed to initiate payment. Please try again.';
-      if (err?.response?.data?.errors?.length) {
-        msg = err.response.data.errors.map(e => e.detail || e.code).join(' | ');
-      } else if (err?.response?.data?.message) {
-        msg = err.response.data.message;
-      } else if (err?.message) {
-        msg = err.message;
+      const body = err?.response?.data;
+      if (err?.response?.status === 409 && body?.already_paid) {
+        setSummary(body);
+        setPhase('idle');
+        onPaid?.();
+        return;
       }
-      setError(msg);
-      setLoading(false);
+      setError(err?.response ? paymentErrorMessage(err) : (err?.message || paymentErrorMessage(err)));
+      setPhase('idle');
+      if ([422, 503].includes(err?.response?.status)) load();
     }
   };
 
-  const handleSimulateTestPayment = async () => {
-    setSimulating(true);
+  const handleSimulate = async () => {
+    if (!canSimulate || busy) return;
     setError('');
+    setPhase('simulating');
     try {
-      await simulateTestPayment({
-        appointmentId: appointment.id,
-        paymentMethod: selected,
-      });
+      await simulateTestPayment({ appointmentId: apptId, paymentMethod: method });
       onSuccess?.();
-      window.location.href = `/payment/success?appointment_id=${appointment.id}`;
+      window.location.assign(`/payment/success?appointment_id=${apptId}`);
     } catch (err) {
-      setError(err?.response?.data?.message || 'Failed to simulate test payment.');
-      setSimulating(false);
+      setError(paymentErrorMessage(err, 'Test payment failed.'));
+      setPhase('idle');
     }
   };
-
-  const methodLabel = ONLINE_METHODS.find(m => m.id === selected)?.label || '';
 
   return (
-    <AnimatePresence>
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
+      style={{ background: 'rgba(2,20,15,0.6)', backdropFilter: 'blur(8px)' }}
+      onMouseDown={(e) => e.target === e.currentTarget && close()}
+    >
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
-        style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(10px)' }}
-        onClick={(e) => e.target === e.currentTarget && !loading && onClose()}
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pay-title"
+        initial={{ y: 32, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 32, opacity: 0 }}
+        transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+        className="w-full sm:max-w-md flex flex-col rounded-t-[1.75rem] sm:rounded-[1.75rem] overflow-hidden shadow-2xl outline-none bg-[#faf8f5]"
+        style={{ maxHeight: '94vh' }}
       >
-        <motion.div
-          initial={{ scale: 0.94, opacity: 0, y: 20 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.94, opacity: 0, y: 20 }}
-          transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-          className="w-full max-w-md flex flex-col rounded-[2rem] overflow-hidden shadow-2xl"
-          style={{
-            background: 'linear-gradient(145deg,#fdfcfa,#f5f0e8)',
-            boxShadow: '0 30px 70px rgba(0,0,0,0.3), 0 0 0 1px rgba(255,255,255,0.8)',
-            maxHeight: '92vh',
-          }}
-        >
-          {/* Header */}
-          <div
-            className="px-6 py-5 flex-shrink-0"
-            style={{ background: 'linear-gradient(135deg,#062c22,#0a3d30)' }}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <div
-                className="w-10 h-10 rounded-2xl flex items-center justify-center"
-                style={{ background: 'rgba(255,255,255,0.12)' }}
-              >
-                <Wallet className="w-5 h-5 text-amber-300" />
-              </div>
-              <button
-                type="button"
-                onClick={() => !loading && onClose()}
-                disabled={loading}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-emerald-200 hover:text-white transition cursor-pointer disabled:opacity-40"
-                style={{ background: 'rgba(255,255,255,0.1)' }}
-              >
-                <X className="w-4 h-4" />
-              </button>
+        {/* Header */}
+        <div className="px-6 pt-5 pb-4 flex-shrink-0" style={{ background: 'linear-gradient(135deg,#062c22,#0a3d30)' }}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#e8cc8a]">Secure online payment</p>
+              <h2 id="pay-title" className="text-white font-black text-lg leading-tight mt-1">
+                {isPaid ? 'This booking is paid' : 'Pay for your booking'}
+              </h2>
+              <p className="text-emerald-200/80 text-xs mt-0.5">Booking {bookingRef(summary?.appointment_id || apptId)}</p>
             </div>
-            <h2 className="text-white font-black text-lg">Pay Online via PayMongo</h2>
-            <p className="text-emerald-200/80 text-xs mt-0.5">
-              #{String(appointment?.id || 1).padStart(5, '0')} — {serviceName}
-            </p>
-          </div>
-
-          {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4" style={{ scrollbarWidth: 'none' }}>
-
-            {/* Amount Due — label left, values right-aligned tabular */}
-            <div
-              className="rounded-2xl p-4 flex items-center justify-between gap-3 cursor-default"
-              style={{ background: 'rgba(6,44,34,0.04)', border: '1px solid rgba(6,44,34,0.1)' }}
-            >
-              <div className="min-w-0">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Amount Due</p>
-                <p className="text-2xl font-black text-emerald-900 mt-0.5 tabular-nums whitespace-nowrap">{formattedPrice}</p>
-              </div>
-              <div className="text-right flex-shrink-0">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Appointment</p>
-                <p className="text-xs font-semibold text-slate-700 mt-0.5 tabular-nums whitespace-nowrap">
-                  #{String(appointment?.id || 1).padStart(5, '0')}
-                </p>
-              </div>
-            </div>
-
-            {/* Multi-Service Itemized Breakdown */}
-            {isMulti && appointment?.services?.length > 1 && (
-              <div className="rounded-2xl p-3.5 bg-amber-50/80 border border-amber-200/70 space-y-2 text-xs">
-                <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-amber-900">
-                  <span>Included Services ({appointment.services.length})</span>
-                  <span>{appointment.service_duration} min</span>
-                </div>
-                <div className="divide-y divide-amber-200/50">
-                  {appointment.services.map((svc, idx) => (
-                    <div key={svc.id || idx} className="py-1.5 flex items-center justify-between">
-                      <span className="font-semibold text-slate-800">{svc.name} <span className="text-[10px] text-slate-500">({svc.duration}m)</span></span>
-                      <span className="font-bold text-slate-900 tabular-nums">
-                        ₱{Number(svc.price).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Payment Method Cards */}
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                Select Payment Method
-              </p>
-              {ONLINE_METHODS.map((m) => (
-                <MethodCard key={m.id} method={m} selected={selected} onSelect={setSelected} />
-              ))}
-            </div>
-
-            {/* QR Ph info banner */}
-            {selected === 'qrph' && <QRPhBanner />}
-
-            {/* Security Badge */}
-            <div
-              className="flex items-center gap-2.5 p-3.5 rounded-2xl text-xs"
-              style={{ background: 'rgba(16,185,129,0.05)', border: '1px solid rgba(16,185,129,0.15)' }}
-            >
-              <ShieldCheck className="w-4 h-4 text-emerald-700 flex-shrink-0" />
-              <p className="text-slate-600 leading-relaxed">
-                <span className="font-bold text-emerald-800">Secured by PayMongo</span> — PCI DSS compliant.
-                Your payment details are never stored on our servers.
-              </p>
-            </div>
-
-            {/* Sandbox Test Payment Option (Local Testing / Hosted Checkout Network Bypass) */}
-            <div
-              className="p-3.5 rounded-2xl space-y-2"
-              style={{ background: 'rgba(191,161,95,0.08)', border: '1px solid rgba(191,161,95,0.25)' }}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                  <span>⚡</span> Sandbox / Local Testing
-                </span>
-                <span className="text-[9px] font-bold text-amber-800 bg-amber-200/60 px-2 py-0.5 rounded-full">
-                  Instant Confirm
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-600 leading-relaxed">
-                If your network resets connection to checkout.paymongo.com, click below to immediately confirm test payment and proceed:
-              </p>
-              <button
-                type="button"
-                onClick={handleSimulateTestPayment}
-                disabled={loading || simulating}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 border border-[#bfa15f] bg-[#062c22] hover:bg-[#0a3d30] text-[#e8cc8a] shadow-md hover:scale-[1.01] active:scale-95 disabled:opacity-50"
-              >
-                {simulating ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
-                    <span>Confirming Sandbox Payment...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>⚡ Complete Test Payment (Instant Sandbox Confirm)</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Error */}
-            {error && (
-              <div
-                className="flex items-start gap-2 p-3 rounded-xl text-xs text-red-700"
-                style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.15)' }}
-              >
-                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Footer — stacks on phones, side-by-side on sm+ */}
-          <div
-            className="p-4 sm:p-5 border-t flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 flex-shrink-0"
-            style={{ borderColor: 'rgba(6,44,34,0.08)', background: '#fcfbfa', paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
-          >
             <button
               type="button"
-              onClick={() => !loading && onClose()}
-              disabled={loading}
-              className="flex-1 py-3 min-h-[44px] rounded-xl font-bold text-xs text-slate-600 border border-slate-200 hover:bg-slate-50 transition cursor-pointer disabled:opacity-40"
+              onClick={close}
+              disabled={busy}
+              aria-label="Close"
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-emerald-100 hover:text-white bg-white/10 hover:bg-white/20 transition disabled:opacity-40 cursor-pointer"
             >
-              Cancel
+              <X className="w-4 h-4" />
             </button>
+          </div>
+          <Stepper current={step} />
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
+          {loadState === 'loading' && (
+            <div className="space-y-3" aria-busy="true" aria-label="Loading payment details">
+              {[72, 120, 64].map((h) => (
+                <div key={h} className="rounded-2xl bg-slate-200/60 animate-pulse" style={{ height: h }} />
+              ))}
+            </div>
+          )}
+
+          {loadState === 'error' && (
+            <div className="space-y-3">
+              <Notice tone="error" icon={AlertCircle} title="Couldn’t load your payment details">{loadError}</Notice>
+              <button type="button" onClick={load} className="w-full py-3 rounded-xl text-xs font-bold text-emerald-900 bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-2 cursor-pointer">
+                <RefreshCw className="w-3.5 h-3.5" /> Try again
+              </button>
+            </div>
+          )}
+
+          {loadState === 'ready' && summary && (
+            <>
+              {isPaid ? (
+                <Notice tone="ok" icon={CheckCircle2} title="Nothing left to pay">
+                  We have received {formatPeso(summary.amount_paid)} for this booking. You don’t need to pay again.
+                </Notice>
+              ) : (
+                <>
+                  {/* 1. What you are paying for */}
+                  <section aria-labelledby="pay-summary" className="rounded-2xl bg-white border border-slate-200/80 overflow-hidden">
+                    <h3 id="pay-summary" className="px-4 pt-3.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">You are paying for</h3>
+                    <ul className="px-4 divide-y divide-slate-100">
+                      {payableItems.map((item) => (
+                        <li key={item.id} className="py-2.5 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-800 break-words">{item.name}</p>
+                            <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                              <Clock className="w-3 h-3 flex-shrink-0" />
+                              {formatSchedule(item.datetime)}{item.duration ? ` · ${item.duration} min` : ''}
+                            </p>
+                          </div>
+                          <span className="text-sm font-bold text-slate-800 tabular-nums whitespace-nowrap">{formatPeso(item.price)}</span>
+                        </li>
+                      ))}
+                      {settledItems.map((item) => (
+                        <li key={item.id} className="py-2 flex items-center justify-between gap-3 text-[11px] text-slate-400">
+                          <span className="line-through truncate">{item.name}</span>
+                          <span className="font-bold whitespace-nowrap">{item.payment_status === 'paid' ? 'Already paid' : 'Cancelled'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="px-4 py-3.5 bg-emerald-50/70 border-t border-emerald-100 flex items-center justify-between">
+                      <span className="text-xs font-bold text-emerald-900">Total to pay</span>
+                      <span className="text-xl font-black text-emerald-900 tabular-nums">{formatPeso(summary.amount_due)}</span>
+                    </div>
+                  </section>
+
+                  {!summary.can_pay_online && (
+                    <Notice tone="warn" icon={Banknote} title="Online payment isn’t available for this booking">
+                      {summary.reason}
+                    </Notice>
+                  )}
+
+                  {summary.can_pay_online && (
+                    <>
+                      {summary.checkout_open && (
+                        <Notice tone="warn" icon={Clock} title="You started a payment earlier">
+                          That payment page closes in {timeLeft(summary.checkout_expires_at)}. Continuing opens a fresh page and closes the old one,
+                          so you can never be charged twice. If you already approved it, we’ll detect that automatically.
+                        </Notice>
+                      )}
+
+                      {/* 2. How to pay */}
+                      <fieldset className="space-y-2" disabled={busy}>
+                        <legend className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Choose how to pay</legend>
+                        <div role="radiogroup" className="space-y-2">
+                          {PAYMENT_METHOD_LIST.map((m) => (
+                            <MethodOption key={m.id} method={m} selected={method} onSelect={setMethod} disabled={busy} />
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      {/* 3. What happens next */}
+                      <section aria-labelledby="pay-next" className="rounded-2xl bg-white border border-slate-200/80 p-4">
+                        <h3 id="pay-next" className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">What happens next</h3>
+                        <ol className="space-y-2">
+                          {(NEXT_STEPS[method] || NEXT_STEPS.gcash).map((text, i) => (
+                            <li key={text} className="flex items-start gap-2.5 text-xs text-slate-600 leading-relaxed">
+                              <span className="w-5 h-5 rounded-full bg-[#062c22] text-[#e8cc8a] text-[10px] font-black flex items-center justify-center flex-shrink-0">{i + 1}</span>
+                              <span>{text}</span>
+                            </li>
+                          ))}
+                        </ol>
+                        <p className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
+                          Didn’t finish? No problem — nothing is charged, your booking stays, and you can pay again or pay at the counter.
+                        </p>
+                      </section>
+
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500 px-1">
+                        <ShieldCheck className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+                        <span>Processed by <strong className="text-slate-700">PayMongo</strong>. We never see or store your wallet or bank login.</span>
+                      </div>
+
+                    </>
+                  )}
+                </>
+              )}
+
+              {canSimulate && (
+                <div className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 p-3 space-y-2">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-amber-800">Developer mode only</p>
+                  <p className="text-[11px] text-amber-900/80">Marks this booking paid without PayMongo. Hidden in production builds.</p>
+                  <button
+                    type="button"
+                    onClick={handleSimulate}
+                    disabled={busy}
+                    className="w-full py-2 rounded-xl text-[11px] font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    {phase === 'simulating' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                    Simulate successful payment
+                  </button>
+                </div>
+              )}
+              {error && <Notice tone="error" icon={AlertCircle} title="Payment couldn’t start">{error}</Notice>}
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div
+          className="px-5 sm:px-6 pt-3.5 border-t border-slate-200/70 bg-white flex flex-col-reverse sm:flex-row gap-2.5 flex-shrink-0"
+          style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom))' }}
+        >
+          <button
+            type="button"
+            onClick={close}
+            disabled={busy}
+            className="sm:flex-1 py-3 min-h-[46px] rounded-xl font-bold text-xs text-slate-600 border border-slate-200 hover:bg-slate-50 transition disabled:opacity-40 cursor-pointer"
+          >
+            {isPaid || (loadState === 'ready' && !summary?.can_pay_online) ? 'Close' : 'Not now'}
+          </button>
+          {canPay && (
             <button
               type="button"
               onClick={handlePay}
-              disabled={loading}
-              className="flex-[2] py-3 px-5 min-h-[44px] rounded-xl font-bold text-xs text-white flex items-center justify-center gap-2 transition cursor-pointer shadow-lg disabled:opacity-50 break-words text-center"
+              disabled={busy}
+              className="sm:flex-[2] py-3 px-4 min-h-[46px] rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition shadow-lg disabled:opacity-70 cursor-pointer hover:brightness-110"
               style={{ background: 'linear-gradient(135deg,#062c22,#0f5040)' }}
             >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Connecting to PayMongo...</span>
-                </>
+              {phase === 'redirecting' ? (
+                <><Loader2 className="w-4 h-4 animate-spin" /> Opening secure page…</>
               ) : (
-                <>
-                  <span>Pay {formattedPrice} via {methodLabel}</span>
-                  <ExternalLink className="w-3.5 h-3.5 opacity-70" />
-                </>
+                <><Lock className="w-3.5 h-3.5 text-[#e8cc8a]" /> Pay {formatPeso(summary.amount_due)} with {selected.label} <ArrowRight className="w-4 h-4" /></>
               )}
             </button>
-          </div>
-        </motion.div>
+          )}
+        </div>
       </motion.div>
-    </AnimatePresence>
+    </motion.div>
   );
 }

@@ -1,93 +1,114 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { XCircle, RefreshCw, ArrowLeft, PhoneCall } from 'lucide-react';
+import { Loader2, CircleSlash, ArrowRight, RefreshCw, Banknote, ShieldCheck, AlertCircle } from 'lucide-react';
+import { cancelCheckout, formatPeso, formatSchedule, bookingRef, paymentErrorMessage } from '../../api/paymongo';
 
+/**
+ * PayMongo sends the client here when they back out of the checkout.
+ * We close that checkout on the server (so the old link can't be paid later),
+ * keep the booking, and offer two clear options: try again or pay at the counter.
+ */
 export default function PaymentCancel() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const apptId   = params.get('appointment_id');
+  const apptId = params.get('appointment_id');
+
+  const [state, setState] = useState(apptId ? 'closing' : 'error'); // closing | ready | error
+  const [summary, setSummary] = useState(null);
+  const [error, setError] = useState(apptId ? '' : 'This link is missing the booking reference.');
+  const ran = useRef(false);
+
+  useEffect(() => {
+    if (!apptId || ran.current) return;
+    ran.current = true;
+    cancelCheckout(apptId)
+      .then((data) => {
+        // The client may have approved the payment just before pressing "back".
+        if (data?.payment_status === 'paid') {
+          navigate(`/payment/success?appointment_id=${apptId}`, { replace: true });
+          return;
+        }
+        setSummary(data);
+        setState('ready');
+      })
+      .catch((err) => {
+        setError(paymentErrorMessage(err, 'We couldn’t update your booking, but no payment was taken.'));
+        setState('error');
+      });
+  }, [apptId, navigate]);
+
+  const firstItem = summary?.items?.find((i) => i.payable) || summary?.items?.[0];
 
   return (
-    <div
-      className="min-h-screen flex items-center justify-center p-4"
-      style={{
-        background: 'linear-gradient(135deg,#1e0a0a 0%,#3b0f0f 50%,#5c1515 100%)',
-        fontFamily: "'Inter', sans-serif",
-      }}
-    >
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full opacity-10" style={{ background: 'radial-gradient(circle,#f87171,transparent)' }} />
-      </div>
-
-      <motion.div
-        initial={{ opacity: 0, scale: 0.92, y: 24 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-        className="relative w-full max-w-md rounded-[2rem] overflow-hidden shadow-2xl"
-        style={{
-          background: 'linear-gradient(145deg,#fdfcfa 0%,#f5f0e8 100%)',
-          boxShadow: '0 40px 80px rgba(0,0,0,0.4)',
-        }}
+    <div className="min-h-screen flex items-center justify-center p-4 bg-[#f4f1ec]" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <motion.main
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-md rounded-[1.75rem] overflow-hidden bg-white shadow-xl border border-slate-200/70"
       >
-        {/* Header */}
-        <div className="px-8 pt-10 pb-8 text-center" style={{ background: 'linear-gradient(135deg,#b91c1c,#dc2626)' }}>
-          <motion.div
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ type: 'spring', stiffness: 280, damping: 18 }}
-            className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4"
-            style={{ background: 'rgba(255,255,255,0.15)' }}
-          >
-            <XCircle className="w-10 h-10 text-white" />
-          </motion.div>
-          <h1 className="text-2xl font-black text-white mb-1">Payment Cancelled</h1>
-          <p className="text-red-100/80 text-sm">You cancelled the payment process. Your booking slot is still reserved for a limited time.</p>
-        </div>
+        <header className="px-7 pt-9 pb-7 text-center bg-white border-b border-slate-100">
+          <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 bg-amber-50 border border-amber-200" aria-hidden="true">
+            {state === 'closing'
+              ? <Loader2 className="w-8 h-8 text-amber-600 animate-spin" />
+              : <CircleSlash className="w-8 h-8 text-amber-600" />}
+          </div>
+          <h1 className="text-2xl font-black text-slate-900">Payment not completed</h1>
+          <p className="text-slate-500 text-sm mt-1.5">
+            {state === 'closing' ? 'Updating your booking…' : 'No money was taken. Your booking is still reserved.'}
+          </p>
+        </header>
 
-        {/* Body */}
-        <div className="px-8 py-8 space-y-4">
-          {apptId && (
-            <div className="rounded-2xl p-4 space-y-1 text-xs" style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.12)' }}>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Appointment Reference</p>
-              <p className="font-black text-slate-800 text-sm">#{String(apptId).padStart(5, '0')}</p>
-              <p className="text-slate-500">Booking status: <span className="font-semibold text-amber-600">Awaiting Payment</span></p>
+        <div className="px-6 sm:px-7 py-6 space-y-4">
+          {state === 'error' && (
+            <div className="flex items-start gap-2.5 p-3.5 rounded-2xl border bg-red-50 border-red-200 text-xs text-red-800" role="alert">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /> <span>{error}</span>
             </div>
           )}
 
-          <div className="p-4 rounded-2xl text-xs space-y-1" style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.18)' }}>
-            <p className="font-bold text-amber-700">Your slot is still held</p>
-            <p className="text-slate-500 leading-relaxed">You can retry payment from your dashboard. Need help? Contact our salon directly.</p>
+          {state === 'ready' && summary && (
+            <section className="rounded-2xl border border-slate-200 p-4 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Booking</span>
+                <span className="font-mono font-black text-emerald-900 text-sm">{bookingRef(summary.appointment_id)}</span>
+              </div>
+              {firstItem?.datetime && (
+                <div className="flex justify-between gap-3"><span className="text-slate-500">Appointment</span><span className="font-semibold text-slate-800 text-right">{formatSchedule(firstItem.datetime)}</span></div>
+              )}
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Still to pay</span><span className="font-black text-slate-900 tabular-nums">{formatPeso(summary.amount_due)}</span></div>
+            </section>
+          )}
+
+          <div className="rounded-2xl bg-emerald-50/70 border border-emerald-100 p-4 text-xs text-emerald-950 space-y-1.5">
+            <p className="font-bold flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-emerald-700" /> What you can do now</p>
+            <ul className="list-disc pl-5 space-y-1 text-emerald-900/80">
+              <li>Try again with GCash, Maya or QR Ph — it only takes a minute.</li>
+              <li>Or simply pay in cash at the front desk on your visit.</li>
+            </ul>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-2.5 pt-1">
+            {summary?.can_pay_online && (
+              <button
+                type="button"
+                onClick={() => navigate(`/client/dashboard?pay=${summary.appointment_id}`)}
+                className="w-full py-3 min-h-[46px] rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2 shadow-md cursor-pointer hover:brightness-110"
+                style={{ background: 'linear-gradient(135deg,#062c22,#0f5040)' }}
+              >
+                <RefreshCw className="w-4 h-4" /> Try paying again
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('/client/dashboard')}
-              className="py-3 rounded-2xl text-xs font-bold text-slate-600 flex items-center justify-center gap-1.5 transition hover:bg-slate-100"
-              style={{ background: 'rgba(0,0,0,0.04)', border: '1px solid rgba(0,0,0,0.08)' }}
+              disabled={state === 'closing'}
+              className="w-full py-3 min-h-[46px] rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> My Dashboard
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/client/dashboard')}
-              className="py-3 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-all hover:scale-[1.02] shadow-md"
-              style={{ background: 'linear-gradient(135deg,#dc2626,#b91c1c)', boxShadow: '0 4px 16px rgba(220,38,38,0.3)' }}
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Retry Payment
+              <Banknote className="w-4 h-4 text-emerald-700" /> I’ll pay at the counter <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
-
-          <a
-            href="tel:+63"
-            className="w-full py-3 rounded-2xl text-xs font-bold text-emerald-900 flex items-center justify-center gap-2 transition hover:bg-emerald-50"
-            style={{ background: 'rgba(6,44,34,0.04)', border: '1px solid rgba(6,44,34,0.1)' }}
-          >
-            <PhoneCall className="w-3.5 h-3.5" /> Call Cozy Blissful Spa
-          </a>
         </div>
-      </motion.div>
+      </motion.main>
     </div>
   );
 }

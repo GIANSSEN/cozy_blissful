@@ -17,12 +17,6 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  /* GPU rendering boost: skip off-screen layout/painting during scroll */
-  .landing-section {
-    content-visibility: auto;
-    contain-intrinsic-size: 1px 700px;
-  }
-
   body {
     background-color: var(--bg);
     color: var(--text);
@@ -382,12 +376,6 @@ th {
 ::selection {
   background-color: rgba(52, 201, 158, 0.2);
   color: #041e16;
-}
-
-/* Smooth image rendering */
-img {
-  max-width: 100%;
-  height: auto;
 }
 
 /* Hide standard browser password reveal and clear buttons to avoid duplicates with custom toggles */

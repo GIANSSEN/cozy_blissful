@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\Service;
 use App\Models\Appointment;
 use App\Models\TherapistAvailability;
+use App\Support\ServiceCatalog;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
@@ -98,75 +99,10 @@ class DatabaseSeeder extends Seeder
         $therapist2 = User::where('email', 'quenay@example.com')->first() ?? $admin;
         $therapist3 = User::where('email', 'lily@example.com')->first() ?? $admin;
 
-        // Seed Services
-        $services = [
-            [
-                'name' => 'Swedish Massage',
-                'category' => 'Massage Therapy',
-                'price' => 749.00,
-                'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1639162906614-0603b0ae95fd?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
-                'description' => 'Classic relaxing full-body massage with long, gliding strokes.'
-            ],
-            [
-                'name' => 'Deep Tissue Massage',
-                'category' => 'Massage Therapy',
-                'price' => 849.00,
-                'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1741522509438-a120c0bb5e88?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
-                'description' => 'Firm pressure targeting deep muscle layers and chronic tension.'
-            ],
-            [
-                'name' => 'Traditional Massage',
-                'category' => 'Massage Therapy',
-                'price' => 749.00,
-                'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1745327883508-b6cd32e5dde5?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
-                'description' => 'Standard relaxation massage using medium pressure.'
-            ],
-            [
-                'name' => 'Thai Massage',
-                'category' => 'Massage Therapy',
-                'price' => 849.00,
-                'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1775133262667-316bd4d9e5b5?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
-                'description' => 'Assisted stretching and acupressure for flexibility and relief.'
-            ],
-            [
-                'name' => 'Post Natal Massage',
-                'category' => 'Massage Therapy',
-                'price' => 899.00,
-                'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1519824145371-296894a0daa9?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
-                'description' => 'Gentle restorative massage for mothers after childbirth.'
-            ],
-            [
-                'name' => 'Hard Massage',
-                'category' => 'Massage Therapy',
-                'price' => 849.00,
-                'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1591343395082-e120087004b4?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
-                'description' => 'Deep, intense pressure for serious muscle tension relief.'
-            ],
-            [
-                'name' => 'Manicure',
-                'category' => 'Nail Care',
-                'price' => 299.00,
-                'duration' => 30,
-                'image' => 'https://images.unsplash.com/photo-1690749138086-7422f71dc159?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
-                'description' => 'Professional manicure including shaping, cuticle care, and polish.'
-            ],
-            [
-                'name' => 'Pedicure',
-                'category' => 'Nail Care',
-                'price' => 299.00,
-                'duration' => 30,
-                'image' => 'https://images.unsplash.com/photo-1664643411326-6c589531be3c?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
-                'description' => 'Professional pedicure with soak, scrub, shaping, and polish.'
-            ],
-        ];
-
-        foreach ($services as $srv) {
+        // Seed Services: the same catalogue the landing page sells, so every
+        // service a guest adds to the cart can be booked (matched by name).
+        // Existing rows are left untouched so admin price edits survive re-seeding.
+        foreach (ServiceCatalog::services() as $srv) {
             Service::firstOrCreate(['name' => $srv['name']], $srv);
         }
 

@@ -170,14 +170,14 @@ const Input = ({ label, id, icon: Icon, error, success, rightEl, hint, onBlur, .
     <div className="w-full">
       <label
         htmlFor={id}
-        className="flex items-baseline justify-between gap-2 text-[13px] font-bold mb-1.5"
+        className="flex items-baseline justify-between gap-2 text-[13px] font-bold mb-1"
         style={{ color: B.ink }}
       >
         <span>{label} {props.required && <span aria-hidden="true" style={{ color: '#bfa15f' }}>*</span>}</span>
       </label>
       <div className="relative">
         <Icon
-          className="absolute left-4 top-1/2 -translate-y-1/2 w-[17px] h-[17px] pointer-events-none transition-colors shrink-0 z-10"
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[17px] h-[17px] pointer-events-none transition-colors shrink-0 z-10"
           style={{ color: error ? '#dc2626' : focused ? B.goldDk : '#94a3b8' }}
           aria-hidden="true"
         />
@@ -190,8 +190,8 @@ const Input = ({ label, id, icon: Icon, error, success, rightEl, hint, onBlur, .
           className="auth-input w-full rounded-2xl outline-none transition-all duration-150 text-slate-800 placeholder:text-slate-400 font-medium"
           style={{
             fontSize: '16px',
-            minHeight: '50px',
-            paddingLeft: '44px',
+            minHeight: '46px',
+            paddingLeft: '42px',
             paddingRight: rightEl ? '52px' : success ? '38px' : '14px',
             paddingTop: '10px',
             paddingBottom: '10px',
@@ -328,13 +328,13 @@ const FacebookBtn = ({ disabled, pending, mode, onFinish, onError }) => {
       disabled={disabled || pending !== null}
       whileHover={{ scale: (disabled || pending) ? 1 : 1.013 }}
       whileTap={{ scale: (disabled || pending) ? 1 : 0.98 }}
-      className="w-full px-4 rounded-2xl flex items-center justify-center gap-2.5 font-bold text-[13.5px] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed border hover:bg-slate-50 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f]/60"
-      style={{ minHeight: '50px', background: B.white, borderColor: B.line, color: B.ink, boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}
+      className="w-full px-3 rounded-2xl flex items-center justify-center gap-2 font-bold text-[13px] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed border hover:bg-slate-50 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f]/60"
+      style={{ minHeight: '46px', background: B.white, borderColor: B.line, color: B.ink, boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}
       aria-label={mode === 'register' ? 'Sign up with Facebook' : 'Continue with Facebook'}
     >
       {isLoading
         ? <><span className="w-4 h-4 border-2 rounded-full animate-spin flex-shrink-0" style={{ borderColor: 'rgba(0,0,0,0.1)', borderTopColor: '#1877F2' }} /><span className="text-slate-500 font-semibold">Connecting…</span></>
-        : <><FacebookGlyph /><span className="truncate">{mode === 'register' ? 'Sign up with Facebook' : 'Continue with Facebook'}</span></>}
+        : <><FacebookGlyph /><span className="truncate">Facebook</span></>}
     </motion.button>
   );
 };
@@ -415,7 +415,7 @@ const SocialSignIn = ({ disabled, mode = 'login', onSuccess, onError }) => {
 
   return (
     <div className="w-full">
-      <div className="flex items-center gap-3 my-4">
+      <div className="flex items-center gap-3 my-3.5">
         <div className="flex-1 h-px" style={{ background: B.line }} />
         <span className="text-[11px] font-bold tracking-widest uppercase shrink-0" style={{ color: B.inkSoft }}>
           or {mode === 'register' ? 'sign up with' : 'continue with'}
@@ -423,8 +423,8 @@ const SocialSignIn = ({ disabled, mode = 'login', onSuccess, onError }) => {
         <div className="flex-1 h-px" style={{ background: B.line }} />
       </div>
 
-      {/* Stacked full-width buttons — readable on 320px phones up to desktop */}
-      <div className="flex flex-col gap-2.5">
+      {/* Two equal columns that fill the form width; short labels on tiny phones */}
+      <div className="grid grid-cols-2 gap-2.5">
         {/* Google */}
         <div className="relative w-full">
           <motion.button
@@ -432,13 +432,13 @@ const SocialSignIn = ({ disabled, mode = 'login', onSuccess, onError }) => {
             disabled={disabled || pending !== null}
             whileHover={{ scale: (disabled || pending) ? 1 : 1.01 }}
             whileTap={{ scale: (disabled || pending) ? 1 : 0.985 }}
-            className="w-full px-4 rounded-2xl flex items-center justify-center gap-2.5 font-bold text-[13.5px] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed border hover:bg-slate-50 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f]/60"
-            style={{ minHeight: '50px', background: B.white, borderColor: B.line, color: B.ink, boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}
+            className="w-full px-3 rounded-2xl flex items-center justify-center gap-2 font-bold text-[13px] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed border hover:bg-slate-50 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f]/60"
+            style={{ minHeight: '46px', background: B.white, borderColor: B.line, color: B.ink, boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}
             aria-label={mode === 'register' ? 'Sign up with Google' : 'Continue with Google'}
           >
             {pending === 'google'
               ? <><span className="w-4 h-4 border-2 rounded-full animate-spin flex-shrink-0" style={{ borderColor: 'rgba(0,0,0,0.1)', borderTopColor: B.gold }} /><span className="text-slate-500 font-semibold">Connecting…</span></>
-              : <><GoogleGlyph /><span className="truncate">{mode === 'register' ? 'Sign up with Google' : 'Continue with Google'}</span></>}
+              : <><GoogleGlyph /><span className="truncate">Google</span></>}
           </motion.button>
           <div
             ref={googleBtnRef}
@@ -451,7 +451,7 @@ const SocialSignIn = ({ disabled, mode = 'login', onSuccess, onError }) => {
         <FacebookBtn disabled={disabled} pending={pending} mode={mode} onFinish={finish} onError={onError} />
       </div>
 
-      <p className="text-center text-[12px] text-slate-500 mt-3.5 leading-relaxed px-1">
+      <p className="text-center text-[11.5px] text-slate-500 mt-3 leading-relaxed px-1">
         By continuing, you agree to our{' '}
         <Link to="/privacy-policy" className="font-bold hover:underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f]/60" style={{ color: '#8c7033' }}>
           Privacy Policy
@@ -755,7 +755,7 @@ export default function AuthPortal({ initialTab = 'login' }) {
             <div className="absolute rounded-full pointer-events-none" style={{ width: 380, height: 380, right: -120, top: -120, border: '1px solid rgba(255,255,255,0.05)' }} />
 
             {/* Top content */}
-            <div className="relative z-10 flex flex-col gap-3">
+            <div className="relative z-10 flex flex-col gap-3.5">
               <span className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full text-[9.5px] font-bold uppercase tracking-[0.12em]" style={{ background: 'rgba(191,161,95,0.12)', border: '1px solid rgba(191,161,95,0.28)', color: '#e8cc8a' }}>
                 <Sparkles className="w-2.5 h-2.5" /> Premium Spa &amp; Wellness
               </span>
@@ -783,18 +783,22 @@ export default function AuthPortal({ initialTab = 'login' }) {
                 <span className="text-[11px] font-bold text-[#e8cc8a]">4.9</span>
                 <span className="text-[11px] text-white/45">· 15k+ guests</span>
               </div>
+            </div>
+
+            {/* Middle content — centred in the remaining height so the panel never looks top-heavy */}
+            <div className="relative z-10 flex-1 flex flex-col justify-center gap-4 py-4">
 
               {/* Trust bullets */}
               <AnimatePresence mode="wait">
-                <motion.ul key={`tp-${activeTab}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="space-y-2.5">
+                <motion.ul key={`tp-${activeTab}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="space-y-3.5">
                   {trustPoints.map(({ icon: Icon, t, n }) => (
                     <li key={t} className="flex items-center gap-2.5">
-                      <span className="flex items-center justify-center w-7 h-7 rounded-lg shrink-0" style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.12)' }}>
+                      <span className="flex items-center justify-center w-8 h-8 rounded-lg shrink-0" style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.12)' }}>
                         <Icon className="w-3.5 h-3.5 text-[#e8cc8a]" />
                       </span>
                       <span>
-                        <span className="block text-[11.5px] font-bold text-white">{t}</span>
-                        <span className="block text-[10.5px] text-emerald-100/55">{n}</span>
+                        <span className="block text-[12.5px] font-bold text-white">{t}</span>
+                        <span className="block text-[11px] text-emerald-100/55">{n}</span>
                       </span>
                     </li>
                   ))}
@@ -802,7 +806,7 @@ export default function AuthPortal({ initialTab = 'login' }) {
               </AnimatePresence>
 
               {/* Stats */}
-              <div className="grid grid-cols-3 gap-1.5 p-2.5 rounded-xl" style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.09)' }}>
+              <div className="grid grid-cols-3 gap-1.5 p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.09)' }}>
                 <StatPill value="15k+" label="Happy guests" />
                 <StatPill value="30+"  label="Therapists" />
                 <StatPill value="4.9★" label="Avg. rating" />
@@ -834,16 +838,16 @@ export default function AuthPortal({ initialTab = 'login' }) {
           {/* ══ RIGHT PANEL — form ══ */}
           <div className="flex-1 bg-white flex flex-col min-w-0 overflow-y-auto auth-scroll">
             <div
-              className="w-full max-w-[390px] my-auto mx-auto flex flex-col justify-center"
-              style={{ padding: '20px clamp(20px, 4vw, 34px)' }}
+              className="w-full my-auto flex flex-col justify-center"
+              style={{ padding: 'clamp(16px, 2.6vh, 26px) clamp(20px, 5vw, 48px)' }}
             >
 
               {/* ── Brand header ── */}
-              <div className="flex flex-col items-center text-center mb-4">
+              <div className="flex flex-col items-center text-center mb-3.5">
                 <div
-                  className="rounded-xl mb-2 relative overflow-hidden"
+                  className="rounded-xl mb-1.5 relative overflow-hidden"
                   style={{
-                    width: 52, height: 52,
+                    width: 44, height: 44,
                     boxShadow: '0 6px 18px rgba(10,61,48,0.2), 0 0 0 1px rgba(191,161,95,0.3)',
                   }}
                 >
@@ -969,7 +973,7 @@ export default function AuthPortal({ initialTab = 'login' }) {
                         disabled={submitting || rateLimit > 0}
                         whileHover={{ scale: submitting ? 1 : 1.015 }}
                         whileTap={{ scale: submitting ? 1 : 0.975 }}
-                        className="w-full h-[44px] flex justify-center items-center gap-2 rounded-xl font-bold text-[13.5px] text-[#041e16] disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#bfa15f]"
+                        className="w-full h-[46px] mt-1 flex justify-center items-center gap-2 rounded-xl font-bold text-[13.5px] text-[#041e16] disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#bfa15f]"
                         style={{ background: 'linear-gradient(135deg, #bfa15f 0%, #e8cc8a 60%, #d4af70 100%)', boxShadow: '0 5px 16px rgba(191,161,95,0.35), 0 1px 4px rgba(0,0,0,0.07)' }}
                       >
                         {submitting
@@ -1015,12 +1019,12 @@ export default function AuthPortal({ initialTab = 'login' }) {
                         onChange={(e) => { setRegEmail(e.target.value); if (regErrors.email) setRegErrors(p => ({ ...p, email: '' })); }}
                       />
 
-                      <div className="grid grid-cols-1 min-[440px]:grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
                         <Input
                           label="Password" id="reg-password" name="password"
                           type={showRegPw ? 'text' : 'password'} autoComplete="new-password"
                           required maxLength={128} icon={Lock} value={regPw}
-                          placeholder="Min. 8 chars"
+                          placeholder="Min. 8"
                           error={regErrors.password}
                           onChange={(e) => { setRegPw(e.target.value); if (regErrors.password) setRegErrors(p => ({ ...p, password: '' })); }}
                           rightEl={<EyeBtn show={showRegPw} onToggle={() => setShowRegPw(v => !v)} label={showRegPw ? 'Hide password' : 'Show password'} />}
@@ -1048,7 +1052,7 @@ export default function AuthPortal({ initialTab = 'login' }) {
                         disabled={submitting || rateLimit > 0}
                         whileHover={{ scale: submitting ? 1 : 1.015 }}
                         whileTap={{ scale: submitting ? 1 : 0.975 }}
-                        className="w-full h-[44px] flex justify-center items-center gap-2 rounded-xl font-bold text-[13.5px] text-[#041e16] disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#bfa15f]"
+                        className="w-full h-[46px] mt-1 flex justify-center items-center gap-2 rounded-xl font-bold text-[13.5px] text-[#041e16] disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#bfa15f]"
                         style={{ background: 'linear-gradient(135deg, #bfa15f 0%, #e8cc8a 60%, #d4af70 100%)', boxShadow: '0 5px 16px rgba(191,161,95,0.35), 0 1px 4px rgba(0,0,0,0.07)' }}
                       >
                         {submitting
@@ -1064,18 +1068,18 @@ export default function AuthPortal({ initialTab = 'login' }) {
                       onError={msg => { setRateLimit(null); setNotice(null); setError(msg); }}
                     />
 
-                    <div className="flex items-center justify-between mt-2.5 text-[11px] text-slate-400">
-                      <Link to="/privacy-policy" className="hover:underline underline-offset-2" style={{ color: '#94a3b8' }}>Privacy Policy</Link>
+                    <p className="text-center text-[11.5px] text-slate-400 mt-3">
+                      Already have an account?{' '}
                       <button type="button" onClick={() => switchTab('login')} className="font-semibold hover:underline underline-offset-2 cursor-pointer" style={{ color: '#8c7033' }}>
-                        Already have an account? Sign in
+                        Sign in
                       </button>
-                    </div>
+                    </p>
                   </motion.div>
                 )}
               </AnimatePresence>
 
               {/* Help row */}
-              <div className="flex items-center justify-center gap-1.5 mt-3 pt-3 border-t border-slate-100 text-[10.5px] text-slate-400">
+              <div className="flex items-center justify-center gap-1.5 mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-slate-400">
                 <MessageCircle className="w-2.5 h-2.5" style={{ color: '#bfa15f' }} />
                 <span>Need help?</span>
                 <a href="https://wa.me/639995435913" target="_blank" rel="noopener noreferrer" className="font-semibold hover:underline underline-offset-2" style={{ color: '#8c7033' }}>

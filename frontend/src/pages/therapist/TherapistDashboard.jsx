@@ -1,257 +1,410 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import LoadingSpinner from '../../components/LoadingSpinner';
 import API from '../../api/axios';
 import {
-  Briefcase, Star, Clock, MapPin, Calendar,
-  CheckCircle, LogOut, TrendingUp,
-  UserCheck, AlertCircle, RefreshCw,
-  Search, X, CheckCircle2,
-  Copy, CheckCheck,
-  User, Phone, Handshake, Zap, Check, Scissors,
+  Briefcase, Clock, MapPin, Calendar, CheckCircle2, LogOut, RefreshCw, Search, X,
+  Copy, User, Phone, Play, Flag, Home, Building2, Wallet, AlertTriangle, Loader2,
+  CalendarCheck, Hourglass, ListChecks, Navigation, StickyNote, Ban,
 } from 'lucide-react';
 import RoleIdentityBadge from '../../components/profile/RoleIdentityBadge';
 import ProfileMenu from '../../components/profile/ProfileMenu';
 import ProfileModal from '../../components/profile/ProfileModal';
 import ConfirmModal from '../../components/ui/ConfirmModal';
 
-// ─── Brand & Theme Tokens ──────────────────────────────────────────────────
-const B = {
-  deep: '#062c22',
-  green: '#0a3d30',
-  mid: '#0f5c47',
-  softGreen: '#ecfdf5',
-  gold: '#bfa15f',
-  goldLight: '#e8cc8a',
-  goldDark: '#8c7033',
-  ink: '#0f172a',
-  inkMuted: '#64748b',
-  cream: '#faf8f5',
-  cardBg: '#ffffff',
-  line: '#e2e8f0',
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+const B = { deep: '#062c22', green: '#0a3d30', mid: '#0f5c47', gold: '#bfa15f', goldLight: '#e8cc8a', goldDark: '#8c7033' };
+
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Accepts ISO or "Y-m-d H:i:s" (Safari cannot parse the latter). */
+const toDate = (v) => {
+  if (!v) return null;
+  const d = new Date(typeof v === 'string' && !v.includes('T') ? v.replace(' ', 'T') : v);
+  return Number.isNaN(d.getTime()) ? null : d;
 };
 
-// ─── Reusable ClayCard Component ──────────────────────────────────────────
-const ClayCard = ({ children, className = '', style = {}, hoverEffect = false, ...props }) => (
-  <motion.div
-    whileHover={hoverEffect ? { y: -2, boxShadow: '0 12px 28px rgba(6,44,34,0.09)' } : undefined}
-    transition={{ duration: 0.2 }}
-    className={`rounded-3xl ${className}`}
-    style={{
-      background: '#ffffff',
-      boxShadow: '0 4px 20px rgba(15,23,42,0.04), 0 1px 3px rgba(15,23,42,0.02)',
-      border: '1px solid #f1ede6',
-      ...style,
-    }}
-    {...props}
-  >
-    {children}
-  </motion.div>
+const fmtTime = (v) => toDate(v)?.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) ?? '—';
+const fmtDay = (v) => toDate(v)?.toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' }) ?? '—';
+const peso = (n) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const ref = (id) => `#${String(id || 0).padStart(5, '0')}`;
+
+const relative = (target, now) => {
+  const mins = Math.round((target - now) / 60000);
+  if (Math.abs(mins) < 1) return 'now';
+  const abs = Math.abs(mins);
+  const text = abs < 60 ? `${abs} min` : abs < 1440 ? `${Math.floor(abs / 60)} h ${abs % 60 ? `${abs % 60} min` : ''}`.trim() : `${Math.round(abs / 1440)} day${Math.round(abs / 1440) > 1 ? 's' : ''}`;
+  return mins > 0 ? `in ${text}` : `${text} ago`;
+};
+
+const ACTIVE = ['Pending', 'Confirmed', 'In Progress'];
+
+const STATUS_STYLE = {
+  Pending: { label: 'Awaiting confirmation', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  Confirmed: { label: 'Confirmed', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  'In Progress': { label: 'In session', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+  'Completed by Therapist': { label: 'Waiting for sign-off', cls: 'bg-violet-50 text-violet-800 border-violet-200' },
+  Completed: { label: 'Completed', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+};
+
+const Card = ({ className = '', children, ...rest }) => (
+  <div className={`rounded-3xl bg-white border border-[#efe9df] shadow-[0_4px_20px_rgba(15,23,42,0.04)] ${className}`} {...rest}>{children}</div>
 );
 
-// ─── Date Formatter Helper ────────────────────────────────────────────────
-const formatDateString = (dateObj) => {
-  const year = dateObj.getFullYear();
-  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const day = String(dateObj.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+const SectionTitle = ({ icon: Icon, title, hint, right }) => (
+  <div className="flex items-end justify-between gap-3">
+    <div className="flex items-center gap-2.5 min-w-0">
+      <span className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#062c22]/[0.07] text-emerald-900 flex-shrink-0"><Icon className="w-4 h-4" /></span>
+      <div className="min-w-0">
+        <h2 className="text-base font-black text-slate-900 tracking-tight">{title}</h2>
+        {hint && <p className="text-[11px] text-slate-500">{hint}</p>}
+      </div>
+    </div>
+    {right}
+  </div>
+);
+
+// ─── Session card ────────────────────────────────────────────────────────────
+
+const PaymentBadge = ({ s }) => {
+  if (s.payment_status === 'paid') {
+    return <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200"><CheckCircle2 className="w-3 h-3" /> Paid</span>;
+  }
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+      <Wallet className="w-3 h-3" /> {s.payment_status === 'partially_paid' ? 'Part paid · ' : ''}Collect {peso(s.amount_due)}
+    </span>
+  );
 };
+
+const SessionCard = ({ s, now, onStart, onFinish, onCopy }) => {
+  const start = toDate(s.starts_at || s.datetime);
+  const startFrom = toDate(s.start_available_at);
+  const canStart = ['Pending', 'Confirmed'].includes(s.status) && startFrom && now >= startFrom;
+  const isHome = s.service_type === 'home_service';
+  const st = STATUS_STYLE[s.status] || { label: s.status, cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+  const live = s.status === 'In Progress';
+  const mapUrl = isHome && s.client_address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.client_address)}` : null;
+
+  return (
+    <Card className={`overflow-hidden ${live ? 'ring-2 ring-sky-300' : ''}`}>
+      <div className="flex">
+        {/* Time rail */}
+        <div className={`w-20 sm:w-24 flex-shrink-0 flex flex-col items-center justify-center py-4 text-center ${live ? 'bg-sky-600 text-white' : 'bg-[#062c22] text-white'}`}>
+          <span className="text-[10px] font-bold uppercase tracking-wider opacity-70">{fmtDay(start).split(',')[0]}</span>
+          <span className="text-base sm:text-lg font-black leading-tight">{fmtTime(start)}</span>
+          <span className="text-[10px] opacity-70 mt-0.5">{s.duration} min</span>
+        </div>
+
+        <div className="flex-1 min-w-0 p-4 sm:p-5 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-black text-slate-900 text-sm sm:text-base leading-snug break-words">
+                {s.services?.length > 1 ? `${s.services.length} treatments` : s.service}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">{fmtDay(start)} · {ref(s.id)}</p>
+            </div>
+            <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border whitespace-nowrap flex items-center gap-1 ${st.cls}`}>
+              {live && <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />}{st.label}
+            </span>
+          </div>
+
+          {s.services?.length > 1 && (
+            <ul className="text-xs text-slate-700 space-y-1">
+              {s.services.map((sv) => (
+                <li key={sv.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate">• {sv.name}</span>
+                  <span className="text-[11px] text-slate-400 whitespace-nowrap">{sv.duration} min</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="grid sm:grid-cols-2 gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <User className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+              <span className="font-bold text-slate-800 truncate">{s.client_name}</span>
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              {isHome ? <Home className="w-3.5 h-3.5 text-teal-600 flex-shrink-0" /> : <Building2 className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />}
+              <span className="text-slate-600 truncate" title={s.client_address || undefined}>{isHome ? (s.client_address || 'Home service') : 'At the salon'}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <PaymentBadge s={s} />
+            {s.client_phone && (
+              <>
+                <a href={`tel:${s.client_phone}`} className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-white text-emerald-800 border border-slate-200 hover:border-emerald-600">
+                  <Phone className="w-3 h-3" /> {s.client_phone}
+                </a>
+                <button type="button" onClick={() => onCopy(s.client_phone)} aria-label="Copy client phone" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+            {mapUrl && (
+              <a href={mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100">
+                <Navigation className="w-3 h-3" /> Directions
+              </a>
+            )}
+          </div>
+
+          {s.notes && (
+            <p className="text-[11px] text-amber-950 bg-amber-50/70 border border-amber-200/60 rounded-xl px-3 py-2 flex items-start gap-1.5">
+              <StickyNote className="w-3.5 h-3.5 flex-shrink-0 mt-px text-amber-700" /> <span className="break-words">{s.notes}</span>
+            </p>
+          )}
+
+          {/* Action */}
+          {['Pending', 'Confirmed'].includes(s.status) && (
+            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className={`text-[11px] font-semibold ${s.is_overdue ? 'text-red-600' : 'text-slate-500'}`}>
+                {s.is_overdue
+                  ? 'Scheduled time has passed — start it if the client is here, or tell the front desk.'
+                  : canStart ? `Starts ${relative(start, now)} · client arrived?` : `You can start from ${fmtTime(startFrom)}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => onStart(s)}
+                disabled={!canStart}
+                className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl text-xs font-extrabold text-white bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-500 transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Play className="w-4 h-4" /> Start session
+              </button>
+            </div>
+          )}
+          {live && (
+            <div className="pt-3 border-t border-sky-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-sky-800">Started · expected to end around {fmtTime(s.ends_at)}</span>
+              <button
+                type="button"
+                onClick={() => onFinish(s)}
+                className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl text-xs font-extrabold text-white transition flex items-center justify-center gap-2 cursor-pointer hover:brightness-110"
+                style={{ background: `linear-gradient(135deg, ${B.deep}, ${B.mid})` }}
+              >
+                <Flag className="w-4 h-4" /> Finish session
+              </button>
+            </div>
+          )}
+          {s.status === 'Completed by Therapist' && (
+            <p className="pt-3 border-t border-slate-100 text-[11px] text-violet-800 font-semibold flex items-center gap-1.5">
+              <Hourglass className="w-3.5 h-3.5" /> Sent to the front desk. They will close it after checking payment.
+            </p>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+};
+
+// ─── Page ────────────────────────────────────────────────────────────────────
+
+const TABS = [
+  { id: 'today', label: 'Today' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'signoff', label: 'Waiting sign-off' },
+  { id: 'history', label: 'History' },
+];
 
 const TherapistDashboard = () => {
   const { user, logout, avatarUrl, setAvatar, updateProfile } = useAuth();
   const { toast } = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const navigate = useNavigate();
 
-  // Core data states
   const [data, setData] = useState(null);
-  const [availabilities, setAvailabilities] = useState([]);
+  const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [now, setNow] = useState(() => new Date());
 
-  // Search & Filter Tabs
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'today' | 'confirmed' | 'in_progress' | 'completed'
+  const [tab, setTab] = useState(null);
+  const [query, setQuery] = useState('');
+  const [pendingDates, setPendingDates] = useState({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [action, setAction] = useState(null); // { type: 'start'|'finish'|'claim', item }
+  const [actionBusy, setActionBusy] = useState(false);
 
-  // Modal controls — session jobs only; profile/logout use shared modals below
-  const [modal, setModal] = useState({ type: null, data: null }); // 'start_session' | 'complete_session' | 'claim_job'
-  const [submittingAction, setSubmittingAction] = useState(false);
-
-  // Unified identity menu + modals
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
-  // Close modal helper that resets transient modal state
-  const closeModal = useCallback(() => {
-    if (submittingAction) return;
-    setModal({ type: null, data: null });
-  }, [submittingAction]);
-
-  // Fetch all dashboard and availability data
-  const fetchDashboardData = useCallback(async (isSilent = false) => {
-    if (!isSilent) setRefreshing(true);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setRefreshing(true);
     try {
-      const [dashRes, availRes] = await Promise.all([
-        API.get('/therapist/dashboard'),
-        API.get('/therapist/availability'),
-      ]);
-      setData(dashRes.data);
-      setAvailabilities(availRes.data.availabilities || []);
+      const res = await API.get('/therapist/dashboard');
+      setData(res.data);
+      setLoadError('');
     } catch (err) {
-      console.error("Dashboard fetch error:", err);
-      toast.error('Could not sync therapist data. Please refresh.');
+      const msg = err?.response?.data?.message || 'We couldn’t load your schedule. Check your connection.';
+      setLoadError(msg);
+      if (!silent) toastRef.current.error(msg);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [toast]);
+  }, []);
+
+  useEffect(() => { load({ silent: true }); }, [load]);
+
+  // Keep the clock and the data fresh while the tab is visible.
+  useEffect(() => {
+    const tick = setInterval(() => setNow(new Date()), 30000);
+    const sync = setInterval(() => { if (document.visibilityState === 'visible') load({ silent: true }); }, 60000);
+    const onVisible = () => { if (document.visibilityState === 'visible') { setNow(new Date()); load({ silent: true }); } };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(tick); clearInterval(sync); document.removeEventListener('visibilitychange', onVisible); };
+  }, [load]);
 
   useEffect(() => {
-    fetchDashboardData(true);
-  }, [fetchDashboardData]);
-
-  useEffect(() => {
-    if (!profileMenuOpen) return;
+    if (!profileMenuOpen) return undefined;
     const onKey = (e) => { if (e.key === 'Escape') setProfileMenuOpen(false); };
     const onClick = () => setProfileMenuOpen(false);
     window.addEventListener('keydown', onKey);
-    // Close on next outside click without swallowing the toggle click
     const t = setTimeout(() => document.addEventListener('mousedown', onClick), 0);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      clearTimeout(t);
-      document.removeEventListener('mousedown', onClick);
-    };
+    return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); document.removeEventListener('mousedown', onClick); };
   }, [profileMenuOpen]);
 
-  // Today's date string
-  const todayStr = useMemo(() => formatDateString(new Date()), []);
-  const isAvailableToday = useMemo(() => availabilities.includes(todayStr), [availabilities, todayStr]);
+  const todayStr = ymd(now);
+  const availabilities = useMemo(() => data?.availabilities || [], [data]);
+  const isOnDutyToday = availabilities.includes(todayStr);
+  const sessions = useMemo(() => data?.appointments || [], [data]);
+  const jobs = useMemo(() => data?.available_jobs || [], [data]);
+  const stats = data?.therapist_stats || {};
 
-  // Generate next 14 days for availability roster
-  const next14Days = useMemo(() => {
-    const list = [];
-    const today = new Date();
-    for (let i = 0; i < 14; i++) {
-      const day = new Date();
-      day.setDate(today.getDate() + i);
-      list.push(day);
+  const buckets = useMemo(() => {
+    const byTime = (a, b) => (toDate(a.starts_at)?.getTime() ?? 0) - (toDate(b.starts_at)?.getTime() ?? 0);
+    const day = (s) => (s.datetime || '').slice(0, 10);
+    return {
+      today: sessions.filter((s) => day(s) === todayStr && s.status !== 'Completed').sort(byTime),
+      upcoming: sessions.filter((s) => ACTIVE.includes(s.status) && day(s) >= todayStr).sort(byTime),
+      signoff: sessions.filter((s) => s.status === 'Completed by Therapist').sort(byTime).reverse(),
+      history: sessions.filter((s) => s.status === 'Completed' || (ACTIVE.includes(s.status) && day(s) < todayStr)).sort(byTime).reverse(),
+    };
+  }, [sessions, todayStr]);
+
+  const activeTab = tab || (buckets.today.length ? 'today' : 'upcoming');
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = buckets[activeTab] || [];
+    if (!q) return list;
+    return list.filter((s) =>
+      s.client_name?.toLowerCase().includes(q)
+      || s.service?.toLowerCase().includes(q)
+      || s.appointment_ids?.some((id) => ref(id).includes(q) || String(id) === q.replace('#', '')));
+  }, [buckets, activeTab, query]);
+
+  const inSession = sessions.find((s) => s.status === 'In Progress');
+  const nextUp = inSession || buckets.upcoming.find((s) => ['Pending', 'Confirmed'].includes(s.status));
+
+  // Days that still have sessions — they can't be switched off.
+  const bookedDays = useMemo(() => {
+    const set = new Set();
+    sessions.forEach((s) => { if (ACTIVE.includes(s.status)) set.add((s.datetime || '').slice(0, 10)); });
+    return set;
+  }, [sessions]);
+
+  const next14 = useMemo(() => Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(now);
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + i);
+    return d;
+  }), [todayStr]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Actions ────────────────────────────────────────────────────────────────
+
+  const toggleDay = async (dateStr) => {
+    if (pendingDates[dateStr]) return;
+    const turningOff = availabilities.includes(dateStr);
+    if (turningOff && bookedDays.has(dateStr)) {
+      toast.warning('You have sessions that day. Ask the front desk to reassign them before taking the day off.');
+      return;
     }
-    return list;
-  }, []);
-
-  // Single date toggle
-  const toggleAvailability = async (dateStr) => {
+    setPendingDates((p) => ({ ...p, [dateStr]: true }));
     try {
       const res = await API.post('/therapist/availability/toggle', { date: dateStr });
-      if (res.data.available) {
-        setAvailabilities((prev) => [...prev, dateStr]);
-        toast.success(`Marked ON DUTY for ${dateStr}`);
-      } else {
-        setAvailabilities((prev) => prev.filter((d) => d !== dateStr));
-        toast.info(`Marked OFF DUTY for ${dateStr}`);
-      }
-      // Silently refresh jobs list that depend on availability
-      const r = await API.get('/therapist/dashboard');
-      setData(r.data);
-    } catch (e) {
-      toast.error("Could not update availability schedule.");
+      toast[res.data.available ? 'success' : 'info'](res.data.message);
+      await load({ silent: true });
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not update that day.');
+    } finally {
+      setPendingDates((p) => { const n = { ...p }; delete n[dateStr]; return n; });
     }
   };
 
-  // Batch toggle next 7 days
-  const handleBatchAvailability = async (makeAvailable = true) => {
-    setSubmittingAction(true);
+  const setWeek = async (available) => {
+    setBulkBusy(true);
     try {
-      const next7 = next14Days.slice(0, 7).map(d => formatDateString(d));
-      for (const d of next7) {
-        const hasIt = availabilities.includes(d);
-        if (makeAvailable && !hasIt) {
-          await API.post('/therapist/availability/toggle', { date: d });
-        } else if (!makeAvailable && hasIt) {
-          await API.post('/therapist/availability/toggle', { date: d });
-        }
-      }
-      toast.success(makeAvailable ? 'Marked entire upcoming week ON DUTY!' : 'Cleared upcoming week availability.');
-      await fetchDashboardData(true);
+      const dates = next14.slice(0, 7).map(ymd);
+      const res = await API.post('/therapist/availability/bulk', { dates, available });
+      toast[res.data.skipped?.length ? 'warning' : 'success'](res.data.message);
+      await load({ silent: true });
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not update your week.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const runAction = async () => {
+    if (!action || actionBusy) return;
+    setActionBusy(true);
+    const { type, item } = action;
+    try {
+      const res = type === 'claim'
+        ? await API.post(`/therapist/appointments/${item.id}/claim`)
+        : await API.post(`/therapist/appointments/${item.id}/status`, { status: type === 'start' ? 'In Progress' : 'Completed by Therapist' });
+      toast[type === 'finish' ? 'sparkle' : 'success'](res.data?.message || 'Done.');
+      setAction(null);
+      if (type === 'claim') setTab('upcoming');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'That didn’t go through. Please try again.');
+      setAction(null);
+    } finally {
+      setActionBusy(false);
+      load({ silent: true });
+    }
+  };
+
+  const copyPhone = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.info('Phone number copied.');
     } catch {
-      toast.error('Batch availability update failed.');
-    } finally {
-      setSubmittingAction(false);
+      toast.error('Could not copy — please copy it manually.');
     }
   };
 
-  // Status update handler (In Progress / Completed)
-  const confirmStatusUpdate = async () => {
-    if (!modal.data?.id || !modal.data?.newStatus) return;
-    setSubmittingAction(true);
-    try {
-      const res = await API.post(`/therapist/appointments/${modal.data.id}/status`, {
-        status: modal.data.newStatus,
-      });
-      if (modal.data.newStatus === 'Completed') {
-        toast.sparkle(res.data?.message || 'Treatment completed! Session logged.');
-      } else {
-        toast.success(res.data?.message || 'Session started! Timer active.');
-      }
-      closeModal();
-      fetchDashboardData(true);
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update session status.');
-    } finally {
-      setSubmittingAction(false);
-    }
-  };
-
-  // Claim job order
-  const confirmClaimJob = async () => {
-    if (!modal.data?.id) return;
-    setSubmittingAction(true);
-    try {
-      const res = await API.post(`/therapist/appointments/${modal.data.id}/claim`);
-      toast.sparkle(res.data?.message || 'Job claimed successfully! Added to your schedule.');
-      closeModal();
-      fetchDashboardData(true);
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'This job is no longer available.');
-      closeModal();
-      fetchDashboardData(true);
-    } finally {
-      setSubmittingAction(false);
-    }
-  };
-
-  // Unified profile save — delegates to AuthContext (syncs /therapist/profile)
   const handleSaveProfile = async (payload) => {
     const res = await updateProfile(payload);
     if (res?.ok === false) {
-      toast.error(res.message || 'Failed to update profile settings.');
+      toast.error(res.message || 'Please check the highlighted fields.');
       return res;
     }
-    toast.success(res?.message || 'Profile updated successfully!');
+    toast.success(res?.message || 'Profile updated.');
     setProfileOpen(false);
-    fetchDashboardData(true);
+    load({ silent: true });
     return { ok: true };
   };
 
-  // Logout handler (shared ConfirmModal)
   const confirmLogout = async () => {
-    setSubmittingAction(true);
+    setLoggingOut(true);
     try {
       await logout();
-      toast.info('Signed out successfully.');
-      navigate('/login');
-    } catch {
-      navigate('/login');
+      toast.info('Signed out.');
     } finally {
-      setSubmittingAction(false);
+      setLoggingOut(false);
+      navigate('/login');
     }
   };
 
-  // Merge backend therapist_profile into the identity user for the modal
   const profileUser = {
     ...(user || {}),
     phone: data?.therapist_profile?.phone ?? user?.phone ?? '',
@@ -259,117 +412,36 @@ const TherapistDashboard = () => {
     notes: data?.therapist_profile?.notes ?? user?.notes ?? '',
   };
 
-  // Copy phone helper
-  const copyToClipboard = (text, label = 'Phone number') => {
-    navigator.clipboard.writeText(text);
-    toast.info(`${label} copied to clipboard!`);
-  };
+  const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening';
 
-  // Filtered appointments computation
-  const appointments = data?.appointments || [];
-  const filteredAppointments = useMemo(() => {
-    return appointments.filter((appt) => {
-      // Tab filter
-      const apptDate = appt.datetime ? appt.datetime.split(' ')[0] : '';
-      if (activeTab === 'today' && apptDate !== todayStr) return false;
-      if (activeTab === 'confirmed' && appt.status !== 'Confirmed') return false;
-      if (activeTab === 'in_progress' && appt.status !== 'In Progress') return false;
-      if (activeTab === 'completed' && appt.status !== 'Completed' && appt.status !== 'Completed by Therapist') return false;
-
-      // Search query filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const clientMatch = appt.client_name?.toLowerCase().includes(q);
-        const serviceMatch =
-          appt.service?.toLowerCase().includes(q) ||
-          appt.services?.some((s) => s.name?.toLowerCase().includes(q));
-        const idMatch =
-          String(appt.id).includes(q) ||
-          appt.appointment_ids?.some((id) => String(id).includes(q));
-        return clientMatch || serviceMatch || idMatch;
-      }
-      return true;
-    });
-  }, [appointments, activeTab, searchQuery, todayStr]);
-
-  // Tab counts
-  const tabCounts = useMemo(() => {
-    return {
-      all: appointments.length,
-      today: appointments.filter(a => (a.datetime || '').split(' ')[0] === todayStr).length,
-      confirmed: appointments.filter(a => a.status === 'Confirmed').length,
-      in_progress: appointments.filter(a => a.status === 'In Progress').length,
-      completed: appointments.filter(a => a.status === 'Completed' || a.status === 'Completed by Therapist').length,
-    };
-  }, [appointments, todayStr]);
-
-  const stats = data?.therapist_stats;
+  // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
     <div className="min-h-screen flex flex-col bg-[#faf8f5] text-slate-800" style={{ fontFamily: "'Inter', sans-serif" }}>
-      {/* ═══ LUXURY TOP NAVIGATION BAR ══════════════════════════════════════ */}
-      <header
-        className="sticky top-0 z-40 flex items-center justify-between px-4 sm:px-8 py-3.5 border-b"
-        style={{
-          background: 'rgba(255, 255, 255, 0.92)',
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-          borderColor: 'rgba(6, 44, 34, 0.08)',
-        }}
-      >
-        <div className="flex items-center space-x-3.5">
+      <header className="sticky top-0 z-40 flex items-center justify-between px-4 sm:px-8 py-3 border-b border-[#062c22]/10 bg-white/90 backdrop-blur-xl">
+        <div className="flex items-center gap-3">
           <div className="relative">
-            <img
-              src="/cb-logo.jpg"
-              alt="Cozy Blissful Logo"
-              className="w-10 h-10 rounded-2xl object-cover shadow-sm border border-emerald-950/10"
-            />
-            <span
-              className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${
-                isAvailableToday ? 'bg-emerald-500' : 'bg-amber-500'
-              }`}
-              title={isAvailableToday ? 'On Duty Today' : 'Off Duty Today'}
-            />
+            <img src="/cb-logo.jpg" alt="Cozy Blissful" className="w-10 h-10 rounded-2xl object-cover border border-emerald-950/10" />
+            <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${isOnDutyToday ? 'bg-emerald-500' : 'bg-slate-400'}`} title={isOnDutyToday ? 'On duty today' : 'Off duty today'} />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="font-black text-slate-900 tracking-tight text-base leading-tight">
-                Cozy Blissful
-              </span>
-              <span
-                className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold tracking-wider uppercase"
-                style={{ background: 'rgba(191,161,95,0.15)', color: B.goldDark, border: '1px solid rgba(191,161,95,0.3)' }}
-              >
-                Therapist Portal
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 font-medium">Spa &amp; Salon Specialist Workstation</p>
+            <p className="font-black text-slate-900 text-base leading-tight">Cozy Blissful</p>
+            <p className="text-[11px] text-slate-500 font-medium">Therapist workspace</p>
           </div>
         </div>
-
-        {/* Right side controls (Clean, non-redundant) */}
-        <div className="flex items-center space-x-2 sm:space-x-2.5">
-          {/* Refresh Button */}
+        <div className="flex items-center gap-2">
           <button
-            onClick={() => fetchDashboardData(false)}
+            type="button"
+            onClick={() => load()}
             disabled={refreshing}
-            aria-label="Refresh Dashboard Data"
-            title="Sync latest sessions & jobs"
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-emerald-800 transition-colors border border-slate-200 bg-white shadow-xs cursor-pointer disabled:opacity-50"
+            aria-label="Refresh"
+            title="Refresh"
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-emerald-800 border border-slate-200 bg-white cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-emerald-800' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
-
-          {/* Unified minimalist identity: role + avatar in ONE pill */}
           <div className="relative">
-            <RoleIdentityBadge
-              user={user}
-              role="therapist"
-              avatarUrl={avatarUrl}
-              isDark={false}
-              open={profileMenuOpen}
-              onClick={() => setProfileMenuOpen((v) => !v)}
-            />
+            <RoleIdentityBadge user={user} role="therapist" avatarUrl={avatarUrl} isDark={false} open={profileMenuOpen} onClick={() => setProfileMenuOpen((v) => !v)} />
             <ProfileMenu
               open={profileMenuOpen}
               onClose={() => setProfileMenuOpen(false)}
@@ -381,877 +453,328 @@ const TherapistDashboard = () => {
               fallbackName="Therapist"
               badgeText="Therapist"
               items={[
-                { id: 'profile', label: 'My Profile & Photo', icon: User, iconClass: 'text-emerald-700', onSelect: () => setProfileOpen(true) },
-                { id: 'logout', label: 'Sign Out', icon: LogOut, danger: true, onSelect: () => setLogoutOpen(true) },
+                { id: 'profile', label: 'My profile', icon: User, iconClass: 'text-emerald-700', onSelect: () => setProfileOpen(true) },
+                { id: 'logout', label: 'Sign out', icon: LogOut, danger: true, onSelect: () => setLogoutOpen(true) },
               ]}
             />
           </div>
         </div>
       </header>
 
-      {/* ═══ MAIN CONTENT WORKSPACE ═════════════════════════════════════════ */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-7">
-
-        {/* ── HERO BANNER ────────────────────────────────────────────────── */}
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* Hero */}
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          className="rounded-3xl p-6 sm:p-8 relative overflow-hidden text-white"
-          style={{
-            background: `linear-gradient(135deg, ${B.deep} 0%, ${B.green} 60%, ${B.mid} 100%)`,
-            boxShadow: '0 16px 36px rgba(6,44,34,0.18)',
-          }}
+          className="rounded-3xl p-6 sm:p-7 text-white grid lg:grid-cols-5 gap-5"
+          style={{ background: `linear-gradient(135deg, ${B.deep} 0%, ${B.green} 60%, ${B.mid} 100%)` }}
         >
-          {/* Hero content — decorative watermark removed for neutral icon set */}
+          <div className="lg:col-span-3 space-y-3">
+            <p className="text-[11px] font-bold text-emerald-200/80 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5" /> {now.toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">{greeting}, {user?.name?.split(' ')[0] || 'there'}</h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold ${isOnDutyToday ? 'bg-emerald-400/20 text-emerald-100' : 'bg-white/10 text-white/80'}`}>
+                <span className={`w-2 h-2 rounded-full ${isOnDutyToday ? 'bg-emerald-400' : 'bg-slate-300'}`} />
+                {isOnDutyToday ? 'You are on duty today' : 'You are off duty today'}
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleDay(todayStr)}
+                disabled={!!pendingDates[todayStr] || loading}
+                className="px-4 py-2 min-h-[38px] rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                style={isOnDutyToday ? { background: 'rgba(255,255,255,0.95)', color: B.deep } : { background: `linear-gradient(135deg, ${B.goldLight}, ${B.gold})`, color: B.deep }}
+              >
+                {pendingDates[todayStr] && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {isOnDutyToday ? 'Take today off' : 'Go on duty today'}
+              </button>
+            </div>
+          </div>
 
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-2 max-w-2xl">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 text-emerald-200 border border-white/15">
-                <Calendar className="w-3.5 h-3.5" />
-                <span>
-                  {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
-                </span>
+          {/* Next up */}
+          <div className="lg:col-span-2 rounded-2xl bg-white/10 border border-white/15 p-4">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-200/80">{inSession ? 'In session now' : 'Next up'}</p>
+            {nextUp ? (
+              <div className="mt-2 space-y-1.5">
+                <p className="font-black text-lg leading-tight">{nextUp.client_name}</p>
+                <p className="text-xs text-emerald-100/90 truncate">{nextUp.service}</p>
+                <p className="text-xs text-emerald-100/80 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" /> {fmtDay(nextUp.starts_at)} · {fmtTime(nextUp.starts_at)}
+                  {!inSession && <span className="text-[#e8cc8a] font-bold">({relative(toDate(nextUp.starts_at), now)})</span>}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => { setTab(nextUp.datetime?.slice(0, 10) === todayStr ? 'today' : 'upcoming'); document.getElementById('sessions')?.scrollIntoView({ behavior: 'smooth' }); }}
+                  className="mt-1 text-[11px] font-bold text-[#e8cc8a] hover:underline cursor-pointer"
+                >
+                  View session →
+                </button>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
-                Welcome back, {user?.name || 'Therapist'} 🌿
-              </h1>
-              <p className="text-xs sm:text-sm text-emerald-100/80 leading-relaxed">
-                Your dedicated specialist workstation. Review assigned clients, manage your real-time session progress, and claim open appointment job orders.
-              </p>
+            ) : (
+              <p className="mt-2 text-sm text-emerald-100/80">{loading ? 'Loading…' : 'No upcoming sessions. Check open jobs on the right.'}</p>
+            )}
+          </div>
+        </motion.section>
+
+        {loadError && !data && !loading && (
+          <Card className="p-6 text-center space-y-3">
+            <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
+            <p className="text-sm font-bold text-slate-800">{loadError}</p>
+            <button type="button" onClick={() => load()} className="px-4 py-2 rounded-xl text-xs font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 cursor-pointer">Try again</button>
+          </Card>
+        )}
+
+        {/* Stats */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {[
+            { icon: CalendarCheck, label: 'Today', value: stats.today_sessions ?? 0, sub: 'sessions left today' },
+            { icon: ListChecks, label: 'Upcoming', value: stats.my_appointments ?? 0, sub: 'active bookings' },
+            { icon: Hourglass, label: 'Waiting sign-off', value: stats.awaiting_signoff ?? 0, sub: 'finished, not closed yet' },
+            { icon: Clock, label: 'Hours logged', value: `${stats.hours_worked ?? 0} h`, sub: `${stats.completed_sessions ?? 0} sessions finished` },
+          ].map((m) => (
+            <Card key={m.label} className="p-4 sm:p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">{m.label}</span>
+                <m.icon className="w-4 h-4 text-emerald-800" />
+              </div>
+              {loading ? <div className="h-8 w-16 mt-3 rounded-lg bg-slate-100 animate-pulse" /> : <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">{m.value}</p>}
+              <p className="text-[11px] text-slate-400 mt-0.5">{m.sub}</p>
+            </Card>
+          ))}
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-6">
+          {/* Sessions */}
+          <section id="sessions" className="lg:col-span-7 space-y-4 scroll-mt-24">
+            <SectionTitle
+              icon={Calendar}
+              title="My sessions"
+              hint="Start a session when the client is with you, finish it when you’re done."
+              right={(
+                <div className="relative w-40 sm:w-56">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Client, service, #ID"
+                    aria-label="Search sessions"
+                    maxLength={60}
+                    className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-white border border-slate-200 focus:outline-none focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700"
+                  />
+                </div>
+              )}
+            />
+
+            <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Session filters">
+              {TABS.map((t) => {
+                const on = activeTab === t.id;
+                const count = buckets[t.id]?.length ?? 0;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setTab(t.id)}
+                    className={`px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition ${on ? 'bg-emerald-900 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}`}
+                  >
+                    {t.label}
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${on ? 'bg-white/20' : 'bg-slate-100 text-slate-500'}`}>{count}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Quick Duty Control Pill (The canonical place to change availability) */}
-            <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shrink-0">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-200/70">Today&apos;s Status</p>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className={`w-2.5 h-2.5 rounded-full ${isAvailableToday ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
-                  <span className="font-extrabold text-sm sm:text-base">
-                    {isAvailableToday ? 'Ready for Bookings' : 'Marked Off Duty'}
+            {loading ? (
+              <div className="space-y-3">{[0, 1].map((i) => <div key={i} className="h-40 rounded-3xl bg-white border border-slate-100 animate-pulse" />)}</div>
+            ) : visible.length === 0 ? (
+              <Card className="p-10 text-center space-y-2">
+                <CalendarCheck className="w-10 h-10 text-emerald-800/40 mx-auto" />
+                <p className="font-bold text-slate-800 text-sm">
+                  {query ? `Nothing matches “${query}”` : activeTab === 'today' ? 'No sessions today' : activeTab === 'signoff' ? 'Nothing waiting for sign-off' : activeTab === 'history' ? 'No past sessions yet' : 'No upcoming sessions'}
+                </p>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  {query ? 'Try a different name or booking number.' : 'Mark the days you can work, then claim open jobs — they’ll appear here.'}
+                </p>
+                {query && <button type="button" onClick={() => setQuery('')} className="mt-1 px-4 py-2 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 cursor-pointer">Clear search</button>}
+              </Card>
+            ) : (
+              <div className="space-y-3">
+                {visible.map((s) => (
+                  <SessionCard
+                    key={s.id}
+                    s={s}
+                    now={now}
+                    onStart={(item) => setAction({ type: 'start', item })}
+                    onFinish={(item) => setAction({ type: 'finish', item })}
+                    onCopy={copyPhone}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Right column */}
+          <aside className="lg:col-span-5 space-y-6">
+            {/* Duty calendar */}
+            <section className="space-y-3">
+              <SectionTitle icon={CalendarCheck} title="My working days" hint="Tap a day to switch it on or off. Jobs only show for days you’re on." />
+              <Card className="p-4 sm:p-5 space-y-4">
+                <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                  {next14.map((d) => {
+                    const ds = ymd(d);
+                    const on = availabilities.includes(ds);
+                    const booked = bookedDays.has(ds);
+                    const pending = !!pendingDates[ds];
+                    return (
+                      <button
+                        key={ds}
+                        type="button"
+                        onClick={() => toggleDay(ds)}
+                        disabled={pending || loading}
+                        aria-pressed={on}
+                        aria-label={`${d.toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric' })}: ${on ? 'on duty' : 'off'}${booked ? ', has sessions' : ''}`}
+                        title={booked && on ? 'You have sessions this day' : undefined}
+                        className={`relative py-2 rounded-2xl flex flex-col items-center transition cursor-pointer disabled:cursor-wait ${on ? 'text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-200 hover:border-emerald-300'} ${ds === todayStr ? 'ring-2 ring-[#bfa15f] ring-offset-1' : ''}`}
+                        style={on ? { background: `linear-gradient(135deg, ${B.deep}, ${B.mid})` } : undefined}
+                      >
+                        <span className="text-[9px] font-black uppercase opacity-75">{d.toLocaleDateString('en-PH', { weekday: 'short' }).slice(0, 2)}</span>
+                        <span className="text-sm font-black">{pending ? <Loader2 className="w-3.5 h-3.5 animate-spin my-0.5" /> : d.getDate()}</span>
+                        <span className={`w-1.5 h-1.5 rounded-full mt-0.5 ${booked ? (on ? 'bg-[#e8cc8a]' : 'bg-amber-500') : 'bg-transparent'}`} />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span className="flex items-center gap-3">
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded" style={{ background: B.deep }} /> Working</span>
+                    <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Has sessions</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <button type="button" onClick={() => setWeek(true)} disabled={bulkBusy || loading} className="px-2.5 py-1.5 rounded-lg font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer">Work next 7 days</button>
+                    <button type="button" onClick={() => setWeek(false)} disabled={bulkBusy || loading} className="px-2.5 py-1.5 rounded-lg font-bold text-slate-600 bg-slate-100 border border-slate-200 hover:bg-slate-200 disabled:opacity-50 cursor-pointer">Clear</button>
                   </span>
                 </div>
-              </div>
-              <button
-                onClick={() => toggleAvailability(todayStr)}
-                className="w-full sm:w-auto px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-bold transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-                style={
-                  isAvailableToday
-                    ? { background: 'rgba(255,255,255,0.95)', color: B.deep }
-                    : { background: `linear-gradient(135deg, ${B.goldLight}, ${B.gold})`, color: B.deep }
-                }
-              >
-                {isAvailableToday ? 'Mark Off Duty' : 'Go On Duty Today'}
-              </button>
-            </div>
-          </div>
-        </motion.div>
+              </Card>
+            </section>
 
-        {loading ? (
-          <div className="py-24">
-            <LoadingSpinner fullPage={false} message="Loading your sessions and roster..." />
-          </div>
-        ) : (
-          <>
-            {/* ── 4 KEY METRICS CARDS (Display-only, non-clickable, no hover bounce) ── */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-              {[
-                {
-                  icon: Calendar,
-                  label: 'Assigned Sessions',
-                  value: stats?.my_appointments ?? 0,
-                  sub: 'Active bookings in queue',
-                  accent: B.deep,
-                  bgGlow: 'rgba(6,44,34,0.06)',
-                },
-                {
-                  icon: CheckCircle2,
-                  label: 'Completed Sessions',
-                  value: stats?.completed_sessions ?? 0,
-                  sub: 'Treatments concluded',
-                  accent: '#10b981',
-                  bgGlow: 'rgba(16,185,129,0.08)',
-                },
-                {
-                  icon: Star,
-                  label: 'Client Satisfaction',
-                  value: `${stats?.rating ?? '4.9'} ★`,
-                  sub: 'Overall rating score',
-                  accent: '#d97706',
-                  bgGlow: 'rgba(217,119,6,0.08)',
-                },
-                {
-                  icon: TrendingUp,
-                  label: 'Service Hours',
-                  value: `${stats?.hours_worked ?? 0} hrs`,
-                  sub: 'Logged treatment time',
-                  accent: B.goldDark,
-                  bgGlow: 'rgba(191,161,95,0.1)',
-                },
-              ].map((m, idx) => (
-                <motion.div
-                  key={m.label}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.06, duration: 0.35 }}
-                >
-                  <ClayCard className="p-4 sm:p-5 flex flex-col justify-between h-full select-none cursor-default">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                        {m.label}
-                      </span>
-                      <div
-                        className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
-                        style={{ background: m.bgGlow }}
-                      >
-                        <m.icon className="w-5 h-5" style={{ color: m.accent }} />
-                      </div>
-                    </div>
-                    <div className="mt-3">
-                      <p className="text-2xl sm:text-3xl font-black text-slate-800 tracking-tight">{m.value}</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">{m.sub}</p>
-                    </div>
-                  </ClayCard>
-                </motion.div>
-              ))}
-            </div>
-
-            {/* ── TWO COLUMN WORKSPACE (SESSIONS vs SCHEDULER & JOBS) ───── */}
-            <div className="grid lg:grid-cols-12 gap-7">
-
-              {/* LEFT COLUMN: APPOINTMENTS QUEUE (7 of 12) */}
-              <div className="lg:col-span-7 space-y-5">
-                
-                {/* Header with Search and Filter Tabs */}
+            {/* Open jobs */}
+            <section className="space-y-3">
+              <SectionTitle
+                icon={Briefcase}
+                title="Open jobs"
+                hint="Bookings with no therapist yet, on your working days."
+                right={jobs.length > 0 && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">{jobs.length}</span>}
+              />
+              {loading ? (
+                <div className="h-32 rounded-3xl bg-white border border-slate-100 animate-pulse" />
+              ) : jobs.length === 0 ? (
+                <Card className="p-6 text-center space-y-1">
+                  <p className="text-xs font-bold text-slate-700">No open jobs right now</p>
+                  <p className="text-[11px] text-slate-500">{availabilities.some((d) => d >= todayStr) ? 'New bookings on your working days will show up here.' : 'Switch on at least one working day to see jobs.'}</p>
+                </Card>
+              ) : (
                 <div className="space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(6,44,34,0.08)' }}>
-                        <Calendar className="w-4 h-4 text-emerald-900" />
+                  {jobs.map((job) => (
+                    <Card key={job.id} className="p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-slate-900 text-sm leading-snug break-words">{job.title}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">{job.client_name} · {job.duration} min</p>
+                        </div>
+                        <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">{peso(job.price)}</span>
                       </div>
-                      <h2 className="text-base font-black text-slate-800 tracking-tight">
-                        My Treatment Sessions
-                      </h2>
-                    </div>
-
-                    {/* Live Search input */}
-                    <div className="relative w-full sm:w-64">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        placeholder="Search client, service, ID..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-white border border-slate-200 focus:outline-none focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 transition shadow-xs"
-                      />
-                      {searchQuery && (
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                        <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-slate-400" /> {fmtDay(job.starts_at)} · {fmtTime(job.starts_at)}</span>
+                        <span className="flex items-center gap-1 min-w-0"><MapPin className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" /> <span className="truncate">{job.location}</span></span>
+                      </div>
+                      {job.description && <p className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100 break-words">“{job.description}”</p>}
+                      {job.conflict ? (
+                        <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                          <Ban className="w-3.5 h-3.5" /> {job.conflict} — you can’t take both.
+                        </p>
+                      ) : (
                         <button
-                          onClick={() => setSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          type="button"
+                          onClick={() => setAction({ type: 'claim', item: job })}
+                          className="w-full py-2.5 min-h-[44px] rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110"
+                          style={{ background: `linear-gradient(135deg, ${B.deep}, ${B.mid})` }}
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <Briefcase className="w-3.5 h-3.5" /> Take this job
                         </button>
                       )}
-                    </div>
-                  </div>
-
-                  {/* Filter Tabs (Responsive, touch-friendly pill buttons) */}
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-none">
-                    {[
-                      { id: 'all', label: 'All', count: tabCounts.all },
-                      { id: 'today', label: 'Today', count: tabCounts.today },
-                      { id: 'in_progress', label: 'In Progress', count: tabCounts.in_progress },
-                      { id: 'confirmed', label: 'Confirmed', count: tabCounts.confirmed },
-                      { id: 'completed', label: 'Completed', count: tabCounts.completed },
-                    ].map((tab) => {
-                      const isActive = activeTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          onClick={() => setActiveTab(tab.id)}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shrink-0 flex items-center gap-1.5 min-h-[38px] ${
-                            isActive
-                              ? 'bg-emerald-900 text-white shadow-xs'
-                              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200/70'
-                          }`}
-                        >
-                          <span>{tab.label}</span>
-                          <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-                              isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
-                            }`}
-                          >
-                            {tab.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                    </Card>
+                  ))}
                 </div>
-
-                {/* List of Sessions */}
-                {filteredAppointments.length === 0 ? (
-                  <ClayCard className="p-10 text-center space-y-3">
-                    <div
-                      className="w-16 h-16 rounded-3xl flex items-center justify-center mx-auto"
-                      style={{ background: 'rgba(6,44,34,0.06)' }}
-                    >
-                      <UserCheck className="w-8 h-8 text-emerald-800" />
-                    </div>
-                    <h3 className="font-bold text-slate-800 text-sm">No Sessions Found</h3>
-                    <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
-                      {searchQuery
-                        ? `No sessions matching "${searchQuery}". Try clearing your search.`
-                        : activeTab === 'today'
-                        ? "You have no sessions scheduled for today. Check your upcoming availability or look at Available Job Orders on the right."
-                        : "No appointments found under this filter."}
-                    </p>
-                    {searchQuery && (
-                      <button
-                        onClick={() => setSearchQuery('')}
-                        className="px-4 py-2 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 transition min-h-[38px]"
-                      >
-                        Clear Search
-                      </button>
-                    )}
-                  </ClayCard>
-                ) : (
-                  <div className="space-y-3.5">
-                    {filteredAppointments.map((appt, i) => {
-                      const isInProgress = appt.status === 'In Progress';
-                      const isConfirmed = appt.status === 'Confirmed';
-                      const isAwaitingAdmin = appt.status === 'Completed by Therapist';
-                      const isCompleted = appt.status === 'Completed';
-
-                      return (
-                        <motion.div
-                          key={appt.id}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: i * 0.04 }}
-                        >
-                          <ClayCard
-                            className="p-5 space-y-4 border transition-all duration-200"
-                            style={
-                              isInProgress
-                                ? { borderColor: 'rgba(2,132,199,0.4)', background: '#f0f9ff' }
-                                : isAwaitingAdmin
-                                ? { borderColor: 'rgba(245,158,11,0.4)', background: '#fffdfa' }
-                                : {}
-                            }
-                          >
-                            {/* Card Top: Service name, price, status badge */}
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-black text-slate-900 text-sm sm:text-base leading-snug">
-                                    {appt.is_multi_service ? 'Multi-Service Wellness Package' : appt.service}
-                                  </span>
-                                  {appt.is_multi_service && (
-                                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                                      {appt.services?.length || appt.services_count} Services Bundle
-                                    </span>
-                                  )}
-                                  <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md font-semibold">
-                                    {appt.appointment_ids?.length > 1
-                                      ? `IDs: #${appt.appointment_ids.map((id) => String(id).padStart(5, '0')).join(', #')}`
-                                      : `#${String(appt.id).padStart(5, '0')}`}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-3 mt-1 text-xs text-slate-500">
-                                  <span className="flex items-center gap-1 font-medium">
-                                    <Clock className="w-3.5 h-3.5 text-slate-400" />
-                                    {appt.duration || 60} mins {appt.is_multi_service && 'total'}
-                                  </span>
-                                  {appt.price > 0 && (
-                                    <span className="font-bold text-emerald-800">
-                                      ₱{Number(appt.price).toFixed(2)}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Status Badge */}
-                              <span
-                                className="text-[10px] font-extrabold px-3 py-1.5 rounded-full flex items-center gap-1.5 border whitespace-nowrap shrink-0"
-                                style={
-                                  isInProgress
-                                    ? { background: 'rgba(2,132,199,0.12)', color: '#0369a1', borderColor: 'rgba(2,132,199,0.3)' }
-                                    : isConfirmed
-                                    ? { background: 'rgba(6,44,34,0.08)', color: B.deep, borderColor: 'rgba(6,44,34,0.2)' }
-                                    : isAwaitingAdmin
-                                    ? { background: 'rgba(245,158,11,0.14)', color: '#b45309', borderColor: 'rgba(245,158,11,0.35)' }
-                                    : isCompleted
-                                    ? { background: 'rgba(16,185,129,0.1)', color: '#047857', borderColor: 'rgba(16,185,129,0.25)' }
-                                    : { background: 'rgba(191,161,95,0.12)', color: B.goldDark, borderColor: 'rgba(191,161,95,0.3)' }
-                                }
-                              >
-                                {isInProgress ? (
-                                  <>
-                                    <span className="w-2 h-2 rounded-full bg-sky-500 animate-ping" />
-                                    In Progress
-                                  </>
-                                ) : isConfirmed ? (
-                                  <>
-                                    <CheckCircle className="w-3.5 h-3.5" />
-                                    Confirmed
-                                  </>
-                                ) : isAwaitingAdmin ? (
-                                  <>
-                                    <Clock className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
-                                    Awaiting Admin Confirmation
-                                  </>
-                                ) : isCompleted ? (
-                                  <>
-                                    <CheckCheck className="w-3.5 h-3.5" />
-                                    Completed
-                                  </>
-                                ) : (
-                                  <>
-                                    <AlertCircle className="w-3.5 h-3.5" />
-                                    {appt.status}
-                                  </>
-                                )}
-                              </span>
-                            </div>
-
-                            {/* Client & Time Detail Box */}
-                            <div className="rounded-2xl p-3.5 bg-slate-50 border border-slate-200/70 space-y-2.5 text-xs">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                <div className="flex items-center gap-2.5">
-                                  <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-emerald-900 text-white font-bold text-xs">
-                                    <User className="w-4 h-4" />
-                                  </div>
-                                  <div>
-                                    <p className="text-[10px] uppercase font-bold text-slate-400">Client</p>
-                                    <p className="font-extrabold text-slate-800 text-sm leading-tight">
-                                      {appt.client_name}
-                                    </p>
-                                  </div>
-                                </div>
-
-                                {/* Phone Link & Copy */}
-                                {appt.client_phone && appt.client_phone !== 'Not provided' && (
-                                  <div className="flex items-center gap-2 pl-10 sm:pl-0">
-                                    <a
-                                      href={`tel:${appt.client_phone}`}
-                                      className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 hover:text-emerald-950 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-emerald-700 transition"
-                                      title="Call Client"
-                                    >
-                                      <Phone className="w-3 h-3 text-emerald-700" />
-                                      <span>{appt.client_phone}</span>
-                                    </a>
-                                    <button
-                                      onClick={() => copyToClipboard(appt.client_phone, 'Client phone')}
-                                      className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition cursor-pointer"
-                                      title="Copy phone"
-                                    >
-                                      <Copy className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-2 pt-1 border-t border-slate-200/60 text-slate-600">
-                                <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                <span className="font-semibold text-[11px] sm:text-xs">
-                                  {new Date(appt.datetime).toLocaleString('en-US', {
-                                    weekday: 'short',
-                                    month: 'short',
-                                    day: 'numeric',
-                                    year: 'numeric',
-                                    hour: 'numeric',
-                                    minute: '2-digit',
-                                    hour12: true,
-                                  })}
-                                </span>
-                              </div>
-
-                              {/* Multi-Service Itemized Treatments */}
-                              {appt.services?.length > 1 && (
-                                <div className="rounded-xl p-3 bg-amber-50/70 border border-amber-200/60 space-y-1.5 text-xs">
-                                  <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-amber-900">
-                                    <span className="flex items-center gap-1.5">
-                                      <Scissors className="w-3.5 h-3.5 text-amber-700" /> Included Treatments ({appt.services.length})
-                                    </span>
-                                    <span>Total: {appt.duration} mins</span>
-                                  </div>
-                                  <div className="divide-y divide-amber-200/40">
-                                    {appt.services.map((svc, idx) => (
-                                      <div key={svc.id || idx} className="py-1 flex items-center justify-between text-xs">
-                                        <div className="flex items-center gap-2">
-                                          <span className="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
-                                          <span className="font-bold text-slate-800">{svc.name}</span>
-                                          <span className="text-[10px] text-slate-500">({svc.duration} mins)</span>
-                                        </div>
-                                        <span className="font-black text-slate-800 tabular-nums">
-                                          ₱{Number(svc.price).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-
-                              {appt.notes && (
-                                <div className="rounded-xl px-3 py-2 text-[11px] text-amber-900 bg-amber-50/70 border border-amber-200/60 italic flex items-start gap-2">
-                                  <span className="shrink-0 font-bold not-italic">📝 Client Note:</span>
-                                  <span>{appt.notes}</span>
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Action Row */}
-                            {isConfirmed && (
-                              <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100">
-                                <span className="text-[11px] text-slate-500 font-medium">
-                                  Client has arrived / Ready for session?
-                                </span>
-                                <button
-                                  onClick={() =>
-                                    setModal({
-                                      type: 'start_session',
-                                      data: {
-                                        id: appt.id,
-                                        client_name: appt.client_name,
-                                        service: appt.is_multi_service
-                                          ? `Multi-Service Package (${appt.services?.map((s) => s.name).join(' + ')})`
-                                          : appt.service,
-                                        newStatus: 'In Progress',
-                                      },
-                                    })
-                                  }
-                                  className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl text-xs font-extrabold text-white transition-all duration-200 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 cursor-pointer shadow-md"
-                                  style={{
-                                    background: 'linear-gradient(135deg, #0284c7, #0369a1)',
-                                  }}
-                                >
-                                  <Zap className="w-4 h-4 text-sky-200" />
-                                  <span>Start Session</span>
-                                </button>
-                              </div>
-                            )}
-
-                            {isInProgress && (
-                              <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-2.5 h-2.5 rounded-full bg-sky-500 animate-ping" />
-                                  <span className="text-xs font-black text-sky-900">
-                                    Treatment in progress… Provide high quality care.
-                                  </span>
-                                </div>
-                                <button
-                                  onClick={() =>
-                                    setModal({
-                                      type: 'complete_session',
-                                      data: {
-                                        id: appt.id,
-                                        client_name: appt.client_name,
-                                        service: appt.is_multi_service
-                                          ? `Multi-Service Package (${appt.services?.map((s) => s.name).join(' + ')})`
-                                          : appt.service,
-                                        newStatus: 'Completed by Therapist',
-                                      },
-                                    })
-                                  }
-                                  className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl text-xs font-black text-white transition-all duration-200 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 cursor-pointer shadow-md"
-                                  style={{
-                                    background: `linear-gradient(135deg, ${B.deep}, ${B.mid})`,
-                                  }}
-                                >
-                                  <CheckCircle className="w-4 h-4 text-emerald-300" />
-                                  <span>Complete Treatment</span>
-                                </button>
-                              </div>
-                            )}
-
-                            {isAwaitingAdmin && (
-                              <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-2xl bg-amber-50/80 border border-amber-200">
-                                <div className="flex items-center gap-2">
-                                  <Clock className="w-4 h-4 text-amber-600 shrink-0 animate-pulse" />
-                                  <span className="text-xs font-bold text-amber-900">
-                                    Treatment concluded. Sent to Admin Booking queue for final sign-off &amp; history archival.
-                                  </span>
-                                </div>
-                                <span className="text-[11px] font-extrabold text-amber-800 bg-amber-100/80 px-2.5 py-1 rounded-lg border border-amber-300/60 whitespace-nowrap self-start sm:self-auto">
-                                  Pending Admin Sign-off
-                                </span>
-                              </div>
-                            )}
-
-                            {isCompleted && (
-                              <div className="pt-1 text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5">
-                                <CheckCheck className="w-4 h-4 text-emerald-600" />
-                                <span>Treatment confirmed by Admin &amp; archived in system history.</span>
-                              </div>
-                            )}
-                          </ClayCard>
-                        </motion.div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* RIGHT COLUMN: AVAILABILITY CALENDAR & OPEN JOB ORDERS (5 of 12) */}
-              <div className="lg:col-span-5 space-y-6">
-
-                {/* 1. AVAILABILITY ROSTER SCHEDULER */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(191,161,95,0.15)' }}>
-                        <Calendar className="w-4 h-4" style={{ color: B.goldDark }} />
-                      </div>
-                      <div>
-                        <h2 className="text-base font-black text-slate-800 tracking-tight">
-                          14-Day Duty Calendar
-                        </h2>
-                        <p className="text-[11px] text-slate-400">Declare when you are open to take clients</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <ClayCard className="p-5 space-y-4">
-                    {/* Batch Shortcuts */}
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                      <span className="text-[11px] font-semibold text-slate-500">Quick Shift Actions:</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => handleBatchAvailability(true)}
-                          disabled={submittingAction}
-                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 transition border border-emerald-200 cursor-pointer disabled:opacity-50"
-                        >
-                          Mark Next 7 Days On
-                        </button>
-                        <button
-                          onClick={() => handleBatchAvailability(false)}
-                          disabled={submittingAction}
-                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition border border-slate-200 cursor-pointer disabled:opacity-50"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* 14-Day Grid (7 cols x 2 rows) */}
-                    <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center">
-                      {next14Days.map((day) => {
-                        const dateStr = formatDateString(day);
-                        const isAvailable = availabilities.includes(dateStr);
-                        const dayNum = day.getDate();
-                        const weekday = day.toLocaleDateString('en-US', { weekday: 'narrow' });
-                        const isToday = dateStr === todayStr;
-
-                        return (
-                          <button
-                            key={dateStr}
-                            onClick={() => toggleAvailability(dateStr)}
-                            title={`${dateStr} - Click to toggle ${isAvailable ? 'Off Duty' : 'On Duty'}`}
-                            className="p-2 sm:p-2.5 rounded-2xl flex flex-col items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer relative"
-                            style={
-                              isAvailable
-                                ? {
-                                    background: `linear-gradient(135deg, ${B.deep}, ${B.mid})`,
-                                    color: '#ffffff',
-                                    boxShadow: '0 4px 12px rgba(6,44,34,0.22)',
-                                  }
-                                : {
-                                    background: '#f8fafc',
-                                    color: '#64748b',
-                                    border: '1px solid #e2e8f0',
-                                  }
-                            }
-                          >
-                            {isToday && (
-                              <span
-                                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border border-white"
-                                title="Today"
-                              />
-                            )}
-                            <span className="text-[9px] font-black uppercase opacity-75">{weekday}</span>
-                            <span className="text-xs sm:text-sm font-black mt-0.5">{dayNum}</span>
-                            <div className="mt-1 h-3 flex items-center justify-center">
-                              {isAvailable ? (
-                                <Check className="w-3 h-3 text-emerald-300" />
-                              ) : (
-                                <span className="text-[8px] opacity-40 font-mono">-</span>
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-md" style={{ background: B.deep }} />
-                        <span>On Duty (Available)</span>
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-md bg-slate-200 border border-slate-300" />
-                        <span>Off Duty (Rest Day)</span>
-                      </span>
-                    </div>
-                  </ClayCard>
-                </div>
-
-                {/* 2. OPEN JOB ORDERS / UNASSIGNED APPOINTMENTS */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-sky-100 text-sky-800">
-                        <Briefcase className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h2 className="text-base font-black text-slate-800 tracking-tight">
-                          Open Job Orders
-                        </h2>
-                        <p className="text-[11px] text-slate-400">Available client bookings matching your roster</p>
-                      </div>
-                    </div>
-                    {data?.available_jobs?.length > 0 && (
-                      <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-mono">
-                        {data.available_jobs.length} open
-                      </span>
-                    )}
-                  </div>
-
-                  {data?.available_jobs?.length === 0 ? (
-                    <ClayCard className="p-6 text-center space-y-2">
-                      <p className="text-xs font-bold text-slate-600">No Open Job Orders Right Now</p>
-                      <p className="text-[11px] text-slate-400 leading-relaxed max-w-xs mx-auto">
-                        When clients book without a specialist preference on dates you are on duty, orders appear here for you to claim!
-                      </p>
-                    </ClayCard>
-                  ) : (
-                    <div className="space-y-3">
-                      {data?.available_jobs?.map((job) => (
-                        <ClayCard
-                          key={job.id}
-                          className="p-4 space-y-3 border transition-all"
-                          style={{ borderColor: 'rgba(186, 230, 253, 0.8)' }}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="font-extrabold text-slate-900 text-sm leading-snug">{job.title}</p>
-                              <p className="text-[11px] text-slate-500 mt-0.5">Client: {job.client_name}</p>
-                            </div>
-                            <span
-                              className="text-xs font-black px-2.5 py-1 rounded-full border shrink-0"
-                              style={{
-                                background: 'rgba(16,185,129,0.08)',
-                                color: '#047857',
-                                borderColor: 'rgba(16,185,129,0.2)',
-                              }}
-                            >
-                              {job.compensation}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                            <span className="flex items-center gap-1">
-                              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                              {new Date(job.datetime).toLocaleString('en-US', {
-                                month: 'short',
-                                day: 'numeric',
-                                hour: 'numeric',
-                                minute: '2-digit',
-                                hour12: true,
-                              })}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                              {job.location}
-                            </span>
-                          </div>
-
-                          {job.description && (
-                            <p className="text-[11px] text-slate-500 italic bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                              &ldquo;{job.description}&rdquo;
-                            </p>
-                          )}
-
-                          <button
-                            onClick={() =>
-                              setModal({
-                                type: 'claim_job',
-                                data: { id: job.id, title: job.title, compensation: job.compensation, datetime: job.datetime },
-                              })
-                            }
-                            className="w-full py-2.5 min-h-[44px] rounded-xl text-xs font-extrabold text-white transition-all duration-200 hover:scale-[1.01] active:scale-95 cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
-                            style={{
-                              background: `linear-gradient(135deg, ${B.deep}, ${B.mid})`,
-                            }}
-                          >
-                            <Handshake className="w-3.5 h-3.5 text-emerald-300" />
-                            <span>Claim This Job Order</span>
-                          </button>
-                        </ClayCard>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-              </div>
-            </div>
-          </>
-        )}
+              )}
+            </section>
+          </aside>
+        </div>
       </main>
 
-      {/* ═══ CONFIRMATION & PROFILE MODALS (Fully responsive: bottom-sheet on mobile, centered on desktop) ═══ */}
+      {/* Action confirmation */}
       <AnimatePresence>
-        {modal.type && (
-          <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm"
-            onClick={(e) => {
-              if (e.target === e.currentTarget && !submittingAction) {
-                closeModal();
-              }
-            }}
+        {action && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-sm"
+            onMouseDown={(e) => { if (e.target === e.currentTarget && !actionBusy) setAction(null); }}
           >
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
-              transition={{ duration: 0.2 }}
-              className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-100 overflow-hidden relative max-h-[90vh] sm:max-h-[92vh] flex flex-col"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="action-title"
+              initial={{ y: 24, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 24, opacity: 0 }}
+              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl space-y-4 relative"
             >
-              {/* Mobile grab handle */}
-              <div className="sm:hidden w-12 h-1 bg-slate-300 rounded-full mx-auto mb-3 shrink-0" />
-
-              {/* Close icon button */}
-              <button
-                onClick={closeModal}
-                disabled={submittingAction}
-                className="absolute right-4 top-4 sm:right-5 sm:top-5 text-slate-400 hover:text-slate-700 transition cursor-pointer p-1 rounded-lg hover:bg-slate-100"
-                aria-label="Close modal"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              {/* ── MODAL: START SESSION ── */}
-              {modal.type === 'start_session' && (
-                <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-sky-100 flex items-center justify-center text-sky-700 mx-auto">
-                    <Zap className="w-6 h-6" />
-                  </div>
-                  <div className="text-center space-y-1">
-                    <h3 className="text-lg font-black text-slate-900">Start Treatment Session</h3>
-                    <p className="text-xs text-slate-500">
-                      You are about to begin treatment for <strong className="text-slate-800">{modal.data?.client_name}</strong> ({modal.data?.service}).
-                    </p>
-                  </div>
-                  <div className="p-3 bg-sky-50 rounded-2xl text-xs text-sky-900 space-y-1 border border-sky-100">
-                    <p className="font-bold">Session timer will start:</p>
-                    <p className="text-[11px] text-sky-800">
-                      The booking status will change to <strong>In Progress</strong> and reception will be notified.
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-end gap-2 pt-2">
-                    <button
-                      onClick={closeModal}
-                      disabled={submittingAction}
-                      className="px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={confirmStatusUpdate}
-                      disabled={submittingAction}
-                      className="px-5 py-2.5 min-h-[40px] rounded-xl text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 transition cursor-pointer flex items-center gap-2 shadow-md"
-                    >
-                      {submittingAction ? 'Starting...' : 'Confirm & Start'}
-                    </button>
-                  </div>
-                </div>
+              <button type="button" onClick={() => !actionBusy && setAction(null)} aria-label="Close" className="absolute right-4 top-4 p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"><X className="w-5 h-5" /></button>
+              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${action.type === 'start' ? 'bg-sky-100 text-sky-700' : action.type === 'finish' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                {action.type === 'start' ? <Play className="w-6 h-6" /> : action.type === 'finish' ? <Flag className="w-6 h-6" /> : <Briefcase className="w-6 h-6" />}
+              </div>
+              <div>
+                <h3 id="action-title" className="text-lg font-black text-slate-900">
+                  {action.type === 'start' ? 'Start this session?' : action.type === 'finish' ? 'Finish this session?' : 'Take this job?'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  {action.type === 'start' && 'Only start when the client is with you. The front desk will see it as in session.'}
+                  {action.type === 'finish' && 'The front desk will check payment and close the booking.'}
+                  {action.type === 'claim' && 'The booking will be confirmed and added to your schedule. The client is notified.'}
+                </p>
+              </div>
+              <dl className="rounded-2xl bg-slate-50 border border-slate-200/70 p-3.5 text-xs space-y-1.5">
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Client</dt><dd className="font-bold text-slate-800 text-right">{action.item.client_name}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Treatment</dt><dd className="font-semibold text-slate-800 text-right">{action.item.service || action.item.title}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">When</dt><dd className="font-semibold text-slate-800 text-right">{fmtDay(action.item.starts_at)} · {fmtTime(action.item.starts_at)} ({action.item.duration} min)</dd></div>
+                {action.type === 'claim' && <div className="flex justify-between gap-3"><dt className="text-slate-500">Where</dt><dd className="font-semibold text-slate-800 text-right">{action.item.location}</dd></div>}
+              </dl>
+              {action.type === 'finish' && action.item.payment_status !== 'paid' && (
+                <p className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-start gap-1.5">
+                  <Wallet className="w-3.5 h-3.5 flex-shrink-0 mt-px" /> The client still owes {peso(action.item.amount_due)}. Please walk them to the front desk to pay.
+                </p>
               )}
-
-              {/* ── MODAL: COMPLETE SESSION ── */}
-              {modal.type === 'complete_session' && (
-                <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-100 flex items-center justify-center text-emerald-800 mx-auto">
-                    <CheckCircle className="w-6 h-6" />
-                  </div>
-                  <div className="text-center space-y-1">
-                    <h3 className="text-lg font-black text-slate-900">Conclude Treatment</h3>
-                    <p className="text-xs text-slate-500">
-                      Has the treatment for <strong className="text-slate-800">{modal.data?.client_name}</strong> completed?
-                    </p>
-                  </div>
-                  <div className="p-3 bg-emerald-50 rounded-2xl text-xs text-emerald-900 border border-emerald-100">
-                    <p className="font-bold">Next steps:</p>
-                    <p className="text-[11px] text-emerald-800 mt-0.5">
-                      The session will be marked <strong>Completed by Therapist</strong> and automatically appear in Admin Bookings for final verification and archival to History.
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-end gap-2 pt-2">
-                    <button
-                      onClick={closeModal}
-                      disabled={submittingAction}
-                      className="px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={confirmStatusUpdate}
-                      disabled={submittingAction}
-                      className="px-5 py-2.5 min-h-[40px] rounded-xl text-xs font-bold text-white bg-emerald-800 hover:bg-emerald-900 transition cursor-pointer flex items-center gap-2 shadow-md"
-                    >
-                      {submittingAction ? 'Completing...' : 'Yes, Complete Treatment'}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* ── MODAL: CLAIM JOB ORDER ── */}
-              {modal.type === 'claim_job' && (
-                <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-100 flex items-center justify-center text-amber-800 mx-auto">
-                    <Briefcase className="w-6 h-6" />
-                  </div>
-                  <div className="text-center space-y-1">
-                    <h3 className="text-lg font-black text-slate-900">Claim This Job Order</h3>
-                    <p className="text-xs text-slate-500">
-                      Accept assignment for <strong className="text-slate-800">{modal.data?.title}</strong>.
-                    </p>
-                  </div>
-                  <div className="p-3 bg-slate-50 rounded-2xl text-xs text-slate-700 border border-slate-200/70 space-y-1.5 cursor-default">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-slate-400 flex-shrink-0">Compensation:</span>
-                      <span className="font-bold text-emerald-800 text-right tabular-nums whitespace-nowrap">{modal.data?.compensation}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-slate-400 flex-shrink-0">Scheduled:</span>
-                      <span className="font-medium text-slate-700 text-right tabular-nums">
-                        {modal.data?.datetime && new Date(modal.data.datetime).toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-end gap-2 pt-2">
-                    <button
-                      onClick={closeModal}
-                      disabled={submittingAction}
-                      className="px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={confirmClaimJob}
-                      disabled={submittingAction}
-                      className="px-5 py-2.5 min-h-[40px] rounded-xl text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-950 transition cursor-pointer shadow-md"
-                    >
-                      {submittingAction ? 'Claiming...' : 'Confirm Acceptance'}
-                    </button>
-                  </div>
-                </div>
-              )}
-
+              <div className="flex flex-col-reverse sm:flex-row gap-2 pt-1">
+                <button type="button" onClick={() => setAction(null)} disabled={actionBusy} className="sm:flex-1 py-3 min-h-[44px] rounded-xl text-xs font-bold text-slate-600 border border-slate-200 hover:bg-slate-50 cursor-pointer disabled:opacity-50">Not yet</button>
+                <button
+                  type="button"
+                  onClick={runAction}
+                  disabled={actionBusy}
+                  className={`sm:flex-[2] py-3 min-h-[44px] rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 ${action.type === 'start' ? 'bg-sky-600 hover:bg-sky-700' : 'bg-emerald-900 hover:bg-emerald-950'}`}
+                >
+                  {actionBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {action.type === 'start' ? 'Yes, start session' : action.type === 'finish' ? 'Yes, finish session' : 'Yes, take this job'}
+                </button>
+              </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
-      {/* ── Unified profile + logout (shared, validated, minimalist) ── */}
       <ProfileModal
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
@@ -1264,19 +787,18 @@ const TherapistDashboard = () => {
       />
       <ConfirmModal
         open={logoutOpen}
-        onClose={() => !submittingAction && setLogoutOpen(false)}
+        onClose={() => !loggingOut && setLogoutOpen(false)}
         onConfirm={confirmLogout}
         title="Sign out?"
-        message={`${user?.name || 'Therapist'} — end your workstation session?`}
-        confirmLabel="Sign Out"
+        message={`${user?.name || 'Therapist'} — end your session on this device?`}
+        confirmLabel="Sign out"
         tone="logout"
-        busy={submittingAction}
+        busy={loggingOut}
         busyLabel="Signing out…"
       />
 
-      {/* ═══ LUXURY FOOTER ══════════════════════════════════════════════════ */}
       <footer className="py-6 px-4 text-center border-t border-slate-200/60 text-xs text-slate-400">
-        <p>© {new Date().getFullYear()} Cozy Blissful Spa &amp; Salon Management System • Professional Specialist Portal</p>
+        © {now.getFullYear()} Cozy Blissful Spa &amp; Salon · Therapist workspace
       </footer>
     </div>
   );

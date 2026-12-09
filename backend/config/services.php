@@ -50,6 +50,9 @@ return [
         'secret_key'     => env('PAYMONGO_SECRET_KEY'),
         'base_url'       => env('PAYMONGO_BASE_URL', 'https://api.paymongo.com/v1'),
         'webhook_secret' => env('PAYMONGO_WEBHOOK_SECRET', ''),
+        // Extra front-end origins PayMongo may send clients back to (comma separated).
+        // FRONTEND_URL is always allowed.
+        'redirect_origins' => env('PAYMONGO_REDIRECT_ORIGINS', ''),
     ],
 
 ];

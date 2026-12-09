@@ -1,265 +1,181 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { CheckCircle, Calendar, ArrowRight, Loader2, Sparkles, Check, Scissors } from 'lucide-react';
-import { verifyPayment } from '../../api/paymongo';
+import { CheckCircle2, Loader2, Clock, AlertCircle, ArrowRight, Printer, RefreshCw, CalendarCheck, Mail } from 'lucide-react';
+import {
+  verifyPayment, formatPeso, formatSchedule, bookingRef, paymentChannelLabel, paymentErrorMessage,
+} from '../../api/paymongo';
+
+const POLL_EVERY_MS = 3000;
+const POLL_LIMIT = 20; // ~1 minute
+
+const HEAD = {
+  checking: { icon: Loader2, spin: true, title: 'Confirming your payment…', text: 'This usually takes a few seconds. Please keep this page open.' },
+  paid: { icon: CheckCircle2, title: 'Payment received', text: 'Thank you! Your booking is paid and confirmed.' },
+  processing: { icon: Clock, title: 'Still confirming your payment', text: 'PayMongo hasn’t told us the result yet. If you approved it, it will show as paid shortly — you won’t be charged twice.' },
+  partial: { icon: Clock, title: 'Part of your booking is paid', text: 'We received a payment, but part of this booking is still unpaid. You can settle the rest online or at the counter.' },
+  error: { icon: AlertCircle, title: 'We couldn’t check this payment', text: '' },
+};
+
+const Row = ({ label, children }) => (
+  <div className="flex items-start justify-between gap-4 py-2 text-xs">
+    <span className="text-slate-500 flex-shrink-0">{label}</span>
+    <span className="font-semibold text-slate-800 text-right break-words">{children}</span>
+  </div>
+);
 
 export default function PaymentSuccess() {
-  const [params]  = useSearchParams();
-  const navigate  = useNavigate();
-  const apptId    = params.get('appointment_id');
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const apptId = params.get('appointment_id');
 
-  const [status, setStatus]   = useState('loading'); // loading | paid | pending | error
+  const [state, setState] = useState(apptId ? 'checking' : 'error');
   const [details, setDetails] = useState(null);
-  const pollRef               = useRef(null);
-  const POLL_MAX              = 12; // 12 × 5s = 60s timeout
-  const pollCount             = useRef(0);
+  const [error, setError] = useState(apptId ? '' : 'This link is missing the booking reference.');
+  const timer = useRef(null);
+  const tries = useRef(0);
+  const alive = useRef(false);
 
-  useEffect(() => {
-    if (!apptId) { setStatus('error'); return; }
+  const stop = () => { clearTimeout(timer.current); timer.current = null; };
 
-    const poll = async () => {
-      try {
-        const data = await verifyPayment(apptId);
-        setDetails(data);
-        if (data.payment_status === 'paid') {
-          setStatus('paid');
-          clearInterval(pollRef.current);
-        } else if (pollCount.current >= POLL_MAX) {
-          setStatus('pending');
-          clearInterval(pollRef.current);
-        }
-        pollCount.current += 1;
-      } catch {
-        setStatus('error');
-        clearInterval(pollRef.current);
+  const poll = useCallback(async () => {
+    stop();
+    try {
+      const data = await verifyPayment(apptId);
+      if (!alive.current) return;
+      setDetails(data);
+      if (data.payment_status === 'paid') { setState('paid'); return; }
+      tries.current += 1;
+      if (tries.current >= POLL_LIMIT) {
+        setState(data.payment_status === 'partially_paid' ? 'partial' : 'processing');
+        return;
       }
-    };
-
-    poll();
-    pollRef.current = setInterval(poll, 5000);
-    return () => clearInterval(pollRef.current);
+      stop(); timer.current = setTimeout(poll, POLL_EVERY_MS);
+    } catch (err) {
+      if (!alive.current) return;
+      const status = err?.response?.status;
+      // Temporary network trouble: keep trying until the limit.
+      if (!status || status >= 500) {
+        tries.current += 1;
+        if (tries.current < POLL_LIMIT) { stop(); timer.current = setTimeout(poll, POLL_EVERY_MS); return; }
+      }
+      setError(status === 404 || status === 403 ? 'We couldn’t find this booking on your account.' : paymentErrorMessage(err));
+      setState('error');
+    }
   }, [apptId]);
 
-  const rawAmount = details?.total_amount_paid ?? details?.amount_paid;
-  const amountFormatted = rawAmount
-    ? `₱${Number(rawAmount).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
-    : null;
+  useEffect(() => {
+    if (!apptId) return undefined;
+    alive.current = true;
+    poll();
+    return () => { alive.current = false; stop(); };
+  }, [apptId, poll]);
 
-  const paidAtFormatted = details?.paid_at
-    ? new Date(details.paid_at).toLocaleString('en-PH', {
-        weekday: 'long', year: 'numeric', month: 'long',
-        day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
-      })
-    : null;
-
-  const services = details?.services || [];
-  const isMulti = details?.is_multi_service || services.length > 1;
-
-  const methodLabel = (m) => {
-    if (!m) return 'Online Payment';
-    const s = String(m).toLowerCase();
-    if (s.includes('gcash')) return 'GCash';
-    if (s.includes('maya')) return 'Maya';
-    if (s.includes('qrph')) return 'QR Ph (InstaPay)';
-    if (s.includes('card')) return 'Credit / Debit Card';
-    return s.toUpperCase();
+  const checkAgain = () => {
+    stop();
+    tries.current = Math.max(0, POLL_LIMIT - 5); // a few more quick checks
+    setState('checking');
+    setError('');
+    poll();
   };
 
+  const head = HEAD[state];
+  const HeadIcon = head.icon;
+  const paid = state === 'paid';
+  const services = details?.services || [];
+  const ref = bookingRef(details?.appointment_id || apptId);
+
   return (
-    <div
-      className="min-h-screen flex items-center justify-center p-4"
-      style={{
-        background: 'linear-gradient(135deg,#062c22 0%,#0a3d30 50%,#0f5040 100%)',
-        fontFamily: "'Inter', sans-serif",
-      }}
-    >
-      {/* Decorative blobs */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full opacity-10" style={{ background: 'radial-gradient(circle,#bfa15f,transparent)' }} />
-        <div className="absolute -bottom-40 -left-40 w-96 h-96 rounded-full opacity-10" style={{ background: 'radial-gradient(circle,#bfa15f,transparent)' }} />
-      </div>
-
-      <motion.div
-        initial={{ opacity: 0, scale: 0.92, y: 24 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-        className="relative w-full max-w-lg rounded-[2rem] overflow-hidden shadow-2xl my-6"
-        style={{
-          background: 'linear-gradient(145deg,#fdfcfa 0%,#f5f0e8 100%)',
-          boxShadow: '0 40px 80px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.6)',
-        }}
+    <div className="min-h-screen flex items-center justify-center p-4 bg-[#f4f1ec] print:bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <motion.main
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-lg rounded-[1.75rem] overflow-hidden bg-white shadow-xl border border-slate-200/70 my-6 print:shadow-none"
       >
-        {/* Header */}
-        <div
-          className="px-8 pt-10 pb-8 text-center relative overflow-hidden"
-          style={{ background: 'linear-gradient(135deg,#062c22,#0f5040)' }}
-        >
-
-          {status === 'loading' && (
-            <motion.div
-              animate={{ rotate: 360 }}
-              transition={{ repeat: Infinity, duration: 1.2, ease: 'linear' }}
-              className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4"
-              style={{ background: 'rgba(255,255,255,0.12)', border: '2px solid rgba(255,255,255,0.2)' }}
-            >
-              <Loader2 className="w-10 h-10 text-amber-300" />
-            </motion.div>
-          )}
-
-          {status === 'paid' && (
-            <motion.div
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-              className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4"
-              style={{ background: 'linear-gradient(135deg,#bfa15f,#d4b87a)', boxShadow: '0 8px 24px rgba(191,161,95,0.4)' }}
-            >
-              <CheckCircle className="w-10 h-10 text-white" />
-            </motion.div>
-          )}
-
-          {(status === 'pending' || status === 'error') && (
-            <div
-              className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4"
-              style={{ background: 'rgba(251,191,36,0.15)', border: '2px solid rgba(251,191,36,0.3)' }}
-            >
-              <Calendar className="w-10 h-10 text-amber-300" />
-            </div>
-          )}
-
-          <h1 className="text-2xl font-black text-white mb-1">
-            {status === 'loading' ? 'Confirming Payment…' :
-             status === 'paid'    ? 'Payment Successful!' :
-             status === 'pending' ? 'Payment Pending' : 'Something Went Wrong'}
-          </h1>
-          <p className="text-emerald-200/80 text-sm">
-            {status === 'loading' ? 'Please wait while we verify your payment with PayMongo.' :
-             status === 'paid'    ? (isMulti ? `All ${services.length || details?.services_count} spa treatments in your package have been fully confirmed!` : 'Your spa appointment has been fully confirmed.') :
-             status === 'pending' ? 'Your payment is being processed. We will notify you shortly.' :
-             'Could not verify payment. Please contact support.'}
-          </p>
-        </div>
-
-        {/* Body */}
-        <div className="px-6 sm:px-8 py-6 space-y-4">
-          {status === 'paid' && (
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="rounded-2xl p-5 space-y-3.5"
-              style={{ background: 'rgba(6,44,34,0.04)', border: '1px solid rgba(6,44,34,0.1)' }}
-            >
-              <div className="flex items-center justify-between">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Payment Receipt</p>
-                {isMulti && (
-                  <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-amber-700" /> {services.length || details?.services_count} Services Package
-                  </span>
-                )}
-              </div>
-
-              {amountFormatted && (
-                <div className="flex items-center justify-between pb-2 border-b border-black/5">
-                  <div>
-                    <span className="text-xs text-slate-500 font-semibold uppercase tracking-wider">Total Amount Paid</span>
-                    <p className="text-[11px] text-emerald-800 font-bold">Covering all booked services</p>
-                  </div>
-                  <span className="text-2xl font-black text-emerald-900 tabular-nums">{amountFormatted}</span>
-                </div>
-              )}
-
-              {details?.payment_method && (
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Payment Channel</span>
-                  <span className="font-bold text-slate-800 bg-white px-2.5 py-0.5 rounded-md border border-slate-200">
-                    {methodLabel(details.payment_method)}
-                  </span>
-                </div>
-              )}
-
-              {paidAtFormatted && (
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Date & Time</span>
-                  <span className="font-semibold text-slate-700 text-right max-w-[65%]">{paidAtFormatted}</span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between text-xs pt-1">
-                <span className="text-slate-500">Primary Booking ID</span>
-                <span className="font-black text-emerald-900 font-mono text-sm">#{String(apptId || 1).padStart(5, '0')}</span>
-              </div>
-
-              {/* Multi-Service Itemized Breakdown */}
-              {isMulti && services.length > 0 && (
-                <div className="pt-3 border-t border-black/5 space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-black text-amber-950 uppercase tracking-wider">
-                    <span className="flex items-center gap-1.5">
-                      <Scissors className="w-3.5 h-3.5 text-amber-700" /> Included Treatments ({services.length})
-                    </span>
-                    <span className="text-emerald-800 text-[10px] font-bold">100% Paid in Full</span>
-                  </div>
-
-                  <div className="rounded-xl bg-white/80 border border-amber-200/60 p-2.5 divide-y divide-slate-100 max-h-56 overflow-y-auto">
-                    {services.map((svc, idx) => (
-                      <div key={svc.id || idx} className="py-2 first:pt-1 last:pb-1 flex items-center justify-between gap-2 text-xs">
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-800 truncate">{svc.name}</p>
-                          <p className="text-[10px] text-slate-500 flex items-center gap-1">
-                            <span>#{String(svc.id).padStart(5, '0')}</span>
-                            <span>•</span>
-                            <span>{svc.duration} mins</span>
-                          </p>
-                        </div>
-                        <div className="text-right flex-shrink-0 flex items-center gap-2">
-                          <span className="font-black text-emerald-900 tabular-nums">
-                            ₱{Number(svc.price || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-                          </span>
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded-full">
-                            <Check className="w-2.5 h-2.5 text-emerald-700" /> Paid
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {details?.appointment_ids?.length > 1 && (
-                    <p className="text-[10px] text-slate-500 font-mono text-right pt-0.5">
-                      Confirmed IDs: #{details.appointment_ids.map(id => String(id).padStart(5, '0')).join(', #')}
-                    </p>
-                  )}
-                </div>
-              )}
-            </motion.div>
-          )}
-
-          {/* Booking notice */}
+        <header className="px-7 pt-9 pb-7 text-center" style={{ background: 'linear-gradient(135deg,#062c22,#0f5040)' }}>
           <div
-            className="flex items-start gap-3 p-4 rounded-2xl text-xs"
-            style={{ background: 'rgba(191,161,95,0.08)', border: '1px solid rgba(191,161,95,0.2)' }}
+            className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 ${paid ? 'bg-[#bfa15f]' : 'bg-white/10 border border-white/20'}`}
+            aria-hidden="true"
           >
-            <p className="text-slate-600 leading-relaxed">
-              <span className="font-bold text-amber-700">Cozy Blissful Spa</span> — A confirmation email for all booked treatments has been sent to your inbox. Please arrive 10 minutes before your appointment time.
-            </p>
+            <HeadIcon className={`w-8 h-8 ${paid ? 'text-white' : 'text-[#e8cc8a]'} ${head.spin ? 'animate-spin' : ''}`} />
           </div>
+          <h1 className="text-2xl font-black text-white" aria-live="polite">{head.title}</h1>
+          <p className="text-emerald-100/80 text-sm mt-1.5 max-w-sm mx-auto">{state === 'error' ? error : head.text}</p>
+        </header>
 
-          {/* CTA */}
-          <button
-            type="button"
-            onClick={() => navigate('/client/dashboard')}
-            className="w-full py-3.5 rounded-2xl text-white font-bold text-sm flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-95 shadow-lg cursor-pointer"
-            style={{
-              background: 'linear-gradient(135deg,#062c22,#0f5040)',
-              boxShadow: '0 6px 20px rgba(6,44,34,0.3)',
-            }}
-          >
-            <Calendar className="w-4 h-4" />
-            Go to My Dashboard
-            <ArrowRight className="w-4 h-4" />
-          </button>
+        <div className="px-6 sm:px-7 py-6 space-y-5">
+          {details && state !== 'error' && (
+            <section aria-label="Payment receipt" className="rounded-2xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between pb-2 mb-1 border-b border-slate-100">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{paid ? 'Receipt' : 'Booking'}</p>
+                <p className="font-mono font-black text-emerald-900 text-sm">{ref}</p>
+              </div>
+
+              {services.length > 0 && (
+                <ul className="divide-y divide-slate-100">
+                  {services.map((s) => (
+                    <li key={s.id} className="py-2 flex items-center justify-between gap-3 text-xs">
+                      <span className="min-w-0">
+                        <span className="block font-bold text-slate-800 truncate">{s.name}</span>
+                        <span className="text-[11px] text-slate-500">{s.duration} min{s.status === 'Cancelled' ? ' · cancelled' : ''}</span>
+                      </span>
+                      <span className="flex items-center gap-2 flex-shrink-0">
+                        <span className="font-bold tabular-nums text-slate-800">{formatPeso(s.price)}</span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${s.payment_status === 'paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
+                          {s.payment_status === 'paid' ? 'Paid' : s.status === 'Cancelled' ? '—' : 'Unpaid'}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="mt-1 pt-1 border-t border-slate-100 divide-y divide-slate-50">
+                {details.datetime && <Row label="Appointment">{formatSchedule(details.datetime)}</Row>}
+                {details.amount_paid > 0 && <Row label="Amount paid"><span className="text-base font-black text-emerald-900 tabular-nums">{formatPeso(details.amount_paid)}</span></Row>}
+                {details.amount_paid > 0 && details.payment_method && <Row label="Paid with">{paymentChannelLabel(details.payment_method)}</Row>}
+                {details.paid_at && <Row label="Paid on">{new Date(details.paid_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}</Row>}
+              </div>
+            </section>
+          )}
+
+          {paid && (
+            <ul className="space-y-2.5 text-xs text-slate-600">
+              <li className="flex items-start gap-2.5"><Mail className="w-4 h-4 text-emerald-700 flex-shrink-0" /> PayMongo has emailed your official payment receipt.</li>
+              <li className="flex items-start gap-2.5"><CalendarCheck className="w-4 h-4 text-emerald-700 flex-shrink-0" /> Please arrive 10 minutes early. Nothing more to pay at the counter.</li>
+            </ul>
+          )}
+
+          {(state === 'processing' || state === 'partial') && (
+            <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3 leading-relaxed">
+              Your booking is safe either way. If the payment doesn’t show up within a few minutes, you can pay again from your dashboard
+              (we close the old payment page first) or pay at the counter.
+            </p>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2.5 print:hidden">
+            {(state === 'processing' || state === 'error') && apptId && (
+              <button type="button" onClick={checkAgain} className="sm:flex-1 py-3 min-h-[46px] rounded-xl text-xs font-bold text-emerald-900 bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-2 cursor-pointer">
+                <RefreshCw className="w-3.5 h-3.5" /> Check again
+              </button>
+            )}
+            {paid && (
+              <button type="button" onClick={() => window.print()} className="sm:flex-1 py-3 min-h-[46px] rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-2 cursor-pointer">
+                <Printer className="w-3.5 h-3.5" /> Print receipt
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/client/dashboard')}
+              disabled={state === 'checking'}
+              className="sm:flex-[2] py-3 min-h-[46px] rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2 shadow-md disabled:opacity-60 cursor-pointer hover:brightness-110"
+              style={{ background: 'linear-gradient(135deg,#062c22,#0f5040)' }}
+            >
+              {state === 'checking' ? <><Loader2 className="w-4 h-4 animate-spin" /> Please wait…</> : <>Go to my bookings <ArrowRight className="w-4 h-4" /></>}
+            </button>
+          </div>
         </div>
-      </motion.div>
+      </motion.main>
     </div>
   );
 }

@@ -259,10 +259,12 @@ export const AuthProvider = ({ children }) => {
         }
         // Validation failure: surface inline, don't persist.
         if (err.response?.status === 422) return { ok: false, errors: serverErrors, message: err.response?.data?.message };
-        // Network/server failure: still persist name/phone locally so the
-        // user never loses input, but report the backend problem.
-        persistUser(nextUser, currentRole, permissions);
-        return { ok: true, message: 'Saved on this device. Server sync failed — will retry on next save.', offline: true };
+        // Network/server failure: nothing was saved — say so, keep the form open.
+        return {
+          ok: false,
+          errors: {},
+          message: err.response?.data?.message || "We couldn't reach the server, so your changes were not saved. Please try again.",
+        };
       }
     }
 

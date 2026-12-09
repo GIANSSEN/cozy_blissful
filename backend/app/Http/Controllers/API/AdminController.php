@@ -12,6 +12,7 @@ use App\Models\AuditLog;
 use App\Traits\ValidatesBookingCapacity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -1172,59 +1173,125 @@ class AdminController extends Controller
 
     public function getServices()
     {
-        $services = Service::all();
+        $services = Service::orderBy('category')->orderBy('name')->get();
         return response()->json($services);
+    }
+
+    /**
+     * Validation rules shared by create/update. On update the unique-name rule
+     * ignores the service being edited.
+     *
+     * @return array<string, mixed>
+     */
+    private function serviceRules(?int $ignoreId = null): array
+    {
+        $unique = Rule::unique('services', 'name');
+        if ($ignoreId) {
+            $unique->ignore($ignoreId);
+        }
+
+        return [
+            'name'        => ['required', 'string', 'min:3', 'max:120', $unique],
+            'category'    => ['required', 'string', 'max:60'],
+            'price'       => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'duration'    => ['required', 'integer', 'min:5', 'max:720'],
+            'image'       => ['nullable', 'string', 'max:2048', 'regex:/^(https?:\/\/|\/|storage\/)/i'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'status'      => ['sometimes', 'required', 'in:active,inactive'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    private function serviceMessages(): array
+    {
+        return [
+            'name.unique'    => 'A service with this name already exists.',
+            'image.regex'    => 'The photo link must start with http://, https://, / or storage/.',
+            'duration.min'   => 'Duration must be at least 5 minutes.',
+            'duration.max'   => 'Duration cannot exceed 720 minutes (12 hours).',
+            'price.max'      => 'Price cannot exceed ₱1,000,000.',
+        ];
+    }
+
+    /**
+     * Trim text inputs and turn an empty photo link into null before validating.
+     */
+    private function normalizeServiceInput(Request $request): void
+    {
+        $data = [];
+        foreach (['name', 'category', 'image', 'description'] as $key) {
+            if ($request->has($key) && is_string($request->input($key))) {
+                $data[$key] = trim($request->input($key));
+            }
+        }
+        if (array_key_exists('image', $data) && $data['image'] === '') {
+            $data['image'] = null;
+        }
+        $request->merge($data);
     }
 
     public function storeService(Request $request)
     {
-        $validated = $request->validate([
-            'name' => 'required|string',
-            'category' => 'required|string',
-            'price' => 'nullable|numeric',
-            'duration' => 'required|integer',
-            'image' => 'nullable|string',
-            'description' => 'nullable|string',
-        ]);
+        $this->normalizeServiceInput($request);
+        $validated = $request->validate($this->serviceRules(), $this->serviceMessages());
+        $validated['status'] = $validated['status'] ?? 'active';
 
-        $service = Service::create($validated);
+        $service = DB::transaction(fn () => Service::create($validated));
         $this->clearDashboardCache();
 
         return response()->json([
             'message' => 'Service created successfully',
             'service' => $service
-        ]);
+        ], 201);
     }
 
     public function updateService(Request $request, $id)
     {
-        $validated = $request->validate([
-            'name' => 'required|string',
-            'category' => 'required|string',
-            'price' => 'nullable|numeric',
-            'duration' => 'required|integer',
-            'image' => 'nullable|string',
-            'description' => 'nullable|string',
-        ]);
-
         $service = Service::findOrFail($id);
-        $service->update($validated);
+
+        $this->normalizeServiceInput($request);
+        $validated = $request->validate($this->serviceRules((int) $service->id), $this->serviceMessages());
+
+        DB::transaction(fn () => $service->update($validated));
         $this->clearDashboardCache();
 
         return response()->json([
             'message' => 'Service updated successfully',
-            'service' => $service
+            'service' => $service->fresh()
         ]);
     }
 
+    /**
+     * Delete a service. A service that appointments reference is deactivated
+     * instead, so booking history, receipts and reports keep their service.
+     */
     public function deleteService($id)
     {
-        $service = Service::findOrFail($id);
-        $service->delete();
+        $result = DB::transaction(function () use ($id) {
+            $service = Service::lockForUpdate()->findOrFail($id);
+
+            if (Appointment::where('service_id', $service->id)->exists()) {
+                $service->update(['status' => 'inactive']);
+                return ['deactivated' => true, 'service' => $service->fresh()];
+            }
+
+            $service->delete();
+            return ['deactivated' => false, 'service' => null];
+        });
+
         $this->clearDashboardCache();
 
+        if ($result['deactivated']) {
+            return response()->json([
+                'message'     => 'This service has existing bookings, so it was deactivated instead of deleted. It is hidden from new bookings, and its booking history stays intact.',
+                'deactivated' => true,
+                'service'     => $result['service'],
+            ]);
+        }
+
         return response()->json([
-            'message' => 'Service deleted successfully'
+            'message'     => 'Service deleted successfully',
+            'deactivated' => false,
         ]);
     }
 
