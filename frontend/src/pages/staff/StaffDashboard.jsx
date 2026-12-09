@@ -46,10 +46,13 @@ const StaffDashboard = () => {
     if (!silent) setLoading(true);
     else setRefreshing(true);
     try {
-      const indexRes = await API.get('/staff/dashboard');
+      // Independent requests — fire together instead of back-to-back
+      const [indexRes, therapistsRes] = await Promise.all([
+        API.get('/staff/dashboard', { skipCache: silent }),
+        API.get('/staff/therapists', { skipCache: silent }),
+      ]);
       setData(indexRes.data);
 
-      const therapistsRes = await API.get('/staff/therapists');
       const list = therapistsRes.data.therapists || [];
       setTherapistsWithAvail(list);
       if (list.length > 0 && !selectedTherapistId) setSelectedTherapistId(list[0].id);

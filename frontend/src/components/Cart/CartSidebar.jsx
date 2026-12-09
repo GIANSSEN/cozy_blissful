@@ -159,6 +159,11 @@ const ItemRow = ({ item }) => {
         src={item.img}
         alt={item.name}
         loading="lazy"
+        onError={(e) => {
+          // Carts saved before a photo changed may hold a dead URL: show a neutral tile instead.
+          e.currentTarget.onerror = null;
+          e.currentTarget.src = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'><rect width='1' height='1' fill='%230a3d30'/></svg>";
+        }}
         className="h-20 w-20 flex-shrink-0 rounded-xl object-cover sm:h-[72px] sm:w-[72px]"
       />
       <div className="flex min-w-0 flex-1 flex-col">

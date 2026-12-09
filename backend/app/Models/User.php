@@ -68,9 +68,8 @@ class User extends Authenticatable
         }
 
         if (!is_null($this->custom_permissions)) {
-            $custom = is_array($this->custom_permissions) 
-                ? $this->custom_permissions 
-                : (json_decode($this->custom_permissions, true) ?: []);
+            // 'custom_permissions' is cast to array, so it is already decoded.
+            $custom = (array) $this->custom_permissions;
             return array_values(array_unique($custom));
         }
 

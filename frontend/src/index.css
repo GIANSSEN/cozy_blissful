@@ -159,12 +159,16 @@ html.lenis body {
   background: rgba(10, 61, 48, 0.38);
 }
 
-/* Prevent horizontal overflow */
-section,
-header,
-footer,
-div {
-  max-width: 100vw;
+/* Prevent horizontal overflow.
+   Kept in the base layer so Tailwind utilities (max-w-*, h-full …) still win —
+   unlayered rules outrank every utility and silently broke modal widths. */
+@layer base {
+  section,
+  header,
+  footer,
+  div {
+    max-width: 100vw;
+  }
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -188,16 +192,19 @@ body,
   }
 }
 
-/* 2. Fluid media: images/video/canvas never bust their card. */
-img,
-video,
-canvas,
-svg {
-  max-width: 100%;
-}
-img,
-video {
-  height: auto;
+/* 2. Fluid media: images/video/canvas never bust their card.
+   Base layer: `h-full` / `object-cover` utilities must be able to override. */
+@layer base {
+  img,
+  video,
+  canvas,
+  svg {
+    max-width: 100%;
+  }
+  img,
+  video {
+    height: auto;
+  }
 }
 
 /* 3. Long strings (emails, refs, URLs) wrap instead of pushing tables out. */

@@ -31,7 +31,7 @@ class StaffController extends Controller
         ])->get();
 
         $todayAppointments = Appointment::with(['client', 'therapist', 'service'])
-            ->whereDate('datetime', $today)
+            ->onDate($today)
             ->orderBy('datetime')
             ->get();
 
@@ -135,9 +135,9 @@ class StaffController extends Controller
         $filter = $request->query('filter');
 
         if ($filter === 'today') {
-            $query->whereDate('datetime', Carbon::today());
+            $query->onDate(Carbon::today());
         } elseif ($filter === 'upcoming') {
-            $query->whereDate('datetime', '>', Carbon::today());
+            $query->where('datetime', '>=', Carbon::tomorrow());
         } else {
             $query->where('datetime', '>=', Carbon::today());
         }
@@ -216,7 +216,7 @@ class StaffController extends Controller
         if ($oldStatus !== 'Confirmed' && $appt->status === 'Confirmed' && $appt->client && $appt->client->email) {
             if (! BookingGroup::alreadyMailed($appt)) {
                 try {
-                    Mail::to($appt->client->email)->send(new BookingApprovedMail($group));
+                    Mail::to($appt->client->email)->queue(new BookingApprovedMail($group));
                     BookingGroup::markMailed($appt);
                 } catch (\Exception $e) {
                     Log::error('Failed to send booking approved email: ' . $e->getMessage());
@@ -290,7 +290,7 @@ class StaffController extends Controller
         if ($oldStatus !== 'Confirmed' && $request->status === 'Confirmed' && $appt->client && $appt->client->email) {
             if (! BookingGroup::alreadyMailed($appt)) {
                 try {
-                    Mail::to($appt->client->email)->send(new BookingApprovedMail(BookingGroup::for($appt)));
+                    Mail::to($appt->client->email)->queue(new BookingApprovedMail(BookingGroup::for($appt)));
                     BookingGroup::markMailed($appt);
                 } catch (\Exception $e) {
                     Log::error('Failed to send booking approved email: ' . $e->getMessage());

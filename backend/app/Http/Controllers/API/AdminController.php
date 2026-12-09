@@ -733,7 +733,7 @@ class AdminController extends Controller
             // ONE consolidated email per booking group — never per service.
             if ($appt->client && $appt->client->email && ! BookingGroup::alreadyMailed($appt)) {
                 try {
-                    Mail::to($appt->client->email)->send(new BookingApprovedMail(BookingGroup::for($appt)));
+                    Mail::to($appt->client->email)->queue(new BookingApprovedMail(BookingGroup::for($appt)));
                     BookingGroup::markMailed($appt);
                 } catch (\Exception $e) {
                     Log::error('Failed to send booking approved email: ' . $e->getMessage());
@@ -834,7 +834,7 @@ class AdminController extends Controller
             // ONE consolidated email per booking group — never per service.
             if ($appt->client && $appt->client->email && ! BookingGroup::alreadyMailed($appt)) {
                 try {
-                    Mail::to($appt->client->email)->send(new BookingApprovedMail(BookingGroup::for($appt)));
+                    Mail::to($appt->client->email)->queue(new BookingApprovedMail(BookingGroup::for($appt)));
                     BookingGroup::markMailed($appt);
                 } catch (\Exception $e) {
                     Log::error('Failed to send booking approved email in updateStatus: ' . $e->getMessage());

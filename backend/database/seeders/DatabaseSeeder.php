@@ -105,7 +105,7 @@ class DatabaseSeeder extends Seeder
                 'category' => 'Massage Therapy',
                 'price' => 749.00,
                 'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1600334089648-b0d9d3028eb2?auto=format&fit=crop&w=500&q=80',
+                'image' => 'https://images.unsplash.com/photo-1639162906614-0603b0ae95fd?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
                 'description' => 'Classic relaxing full-body massage with long, gliding strokes.'
             ],
             [
@@ -113,23 +113,15 @@ class DatabaseSeeder extends Seeder
                 'category' => 'Massage Therapy',
                 'price' => 849.00,
                 'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=500&q=80',
+                'image' => 'https://images.unsplash.com/photo-1741522509438-a120c0bb5e88?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
                 'description' => 'Firm pressure targeting deep muscle layers and chronic tension.'
-            ],
-            [
-                'name' => 'Hilot Massage',
-                'category' => 'Massage Therapy',
-                'price' => 749.00,
-                'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1519823551278-64ac928349d2?auto=format&fit=crop&w=500&q=80',
-                'description' => 'Traditional Filipino healing massage using coconut oil.'
             ],
             [
                 'name' => 'Traditional Massage',
                 'category' => 'Massage Therapy',
                 'price' => 749.00,
                 'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=500&q=80',
+                'image' => 'https://images.unsplash.com/photo-1745327883508-b6cd32e5dde5?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
                 'description' => 'Standard relaxation massage using medium pressure.'
             ],
             [
@@ -137,7 +129,7 @@ class DatabaseSeeder extends Seeder
                 'category' => 'Massage Therapy',
                 'price' => 849.00,
                 'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1512290923902-8a9f81dc236c?auto=format&fit=crop&w=500&q=80',
+                'image' => 'https://images.unsplash.com/photo-1775133262667-316bd4d9e5b5?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
                 'description' => 'Assisted stretching and acupressure for flexibility and relief.'
             ],
             [
@@ -145,7 +137,7 @@ class DatabaseSeeder extends Seeder
                 'category' => 'Massage Therapy',
                 'price' => 899.00,
                 'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1515377905703-c4788e51af15?auto=format&fit=crop&w=500&q=80',
+                'image' => 'https://images.unsplash.com/photo-1519824145371-296894a0daa9?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
                 'description' => 'Gentle restorative massage for mothers after childbirth.'
             ],
             [
@@ -153,7 +145,7 @@ class DatabaseSeeder extends Seeder
                 'category' => 'Massage Therapy',
                 'price' => 849.00,
                 'duration' => 60,
-                'image' => 'https://images.unsplash.com/photo-1519689680058-324335c77eba?auto=format&fit=crop&w=500&q=80',
+                'image' => 'https://images.unsplash.com/photo-1591343395082-e120087004b4?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
                 'description' => 'Deep, intense pressure for serious muscle tension relief.'
             ],
             [
@@ -161,7 +153,7 @@ class DatabaseSeeder extends Seeder
                 'category' => 'Nail Care',
                 'price' => 299.00,
                 'duration' => 30,
-                'image' => 'https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=500&q=80',
+                'image' => 'https://images.unsplash.com/photo-1690749138086-7422f71dc159?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
                 'description' => 'Professional manicure including shaping, cuticle care, and polish.'
             ],
             [
@@ -169,7 +161,7 @@ class DatabaseSeeder extends Seeder
                 'category' => 'Nail Care',
                 'price' => 299.00,
                 'duration' => 30,
-                'image' => 'https://images.unsplash.com/photo-1519014816548-bf5fe059798b?auto=format&fit=crop&w=500&q=80',
+                'image' => 'https://images.unsplash.com/photo-1664643411326-6c589531be3c?auto=format&fit=crop&crop=entropy&w=800&h=600&q=75',
                 'description' => 'Professional pedicure with soak, scrub, shaping, and polish.'
             ],
         ];
@@ -181,7 +173,7 @@ class DatabaseSeeder extends Seeder
         // Fetch spawned services to assign IDs
         $swedish = Service::where('name', 'Swedish Massage')->first();
         $deep = Service::where('name', 'Deep Tissue Massage')->first();
-        $hilot = Service::where('name', 'Hilot Massage')->first();
+        $traditional = Service::where('name', 'Traditional Massage')->first();
 
         // Therapist availability is handled by StaffSeeder (7 days from today for each)
         // Add extra historical dates for appointment seeds
@@ -223,10 +215,10 @@ class DatabaseSeeder extends Seeder
         Appointment::firstOrCreate([
             'client_id' => $client->id,
             'therapist_id' => $therapist2->id,
-            'service_id' => $hilot->id,
+            'service_id' => $traditional->id,
             'datetime' => Carbon::parse('2026-07-13 15:30:00')->format('Y-m-d H:i:s'),
             'status' => 'Confirmed',
-            'notes' => 'First time hilot customer.',
+            'notes' => 'First-time guest — prefers medium pressure.',
         ]);
     }
 }

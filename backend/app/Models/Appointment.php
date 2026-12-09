@@ -36,6 +36,21 @@ class Appointment extends Model
         'amount_paid' => 'decimal:2',
     ];
 
+    /**
+     * Restrict to appointments on a single calendar day.
+     *
+     * Uses a half-open range ([day 00:00, next day 00:00)) instead of
+     * whereDate(), because DATE(datetime) / datetime::date cannot use the
+     * datetime indexes and forces a full table scan on every call.
+     */
+    public function scopeOnDate($query, $date)
+    {
+        $start = \Carbon\Carbon::parse($date)->startOfDay();
+
+        return $query->where('datetime', '>=', $start)
+            ->where('datetime', '<', $start->copy()->addDay());
+    }
+
     public function client()
     {
         return $this->belongsTo(User::class, 'client_id');

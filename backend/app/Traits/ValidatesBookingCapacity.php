@@ -33,7 +33,7 @@ trait ValidatesBookingCapacity
         return Appointment::with('service')
             ->whereIn('status', ['Pending', 'Confirmed'])
             ->where('therapist_id', $therapistId)
-            ->whereDate('datetime', $newStart->toDateString())
+            ->onDate($newStart->toDateString())
             ->when($ignoreAppointmentId, fn ($q) => $q->where('id', '!=', $ignoreAppointmentId))
             ->get()
             ->contains(function ($other) use ($newStartMin, $newEndMin) {
@@ -65,7 +65,7 @@ trait ValidatesBookingCapacity
 
         $overlapCount = Appointment::with('service')
             ->whereIn('status', ['Pending', 'Confirmed'])
-            ->whereDate('datetime', $newStart->toDateString())
+            ->onDate($newStart->toDateString())
             ->when($ignoreAppointmentId, fn ($q) => $q->where('id', '!=', $ignoreAppointmentId))
             ->get()
             ->filter(function ($other) use ($newStartMin, $newEndMin) {

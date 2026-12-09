@@ -7,6 +7,8 @@ import {
   useMotionValue,
   animate,
   useSpring,
+  useScroll,
+  MotionConfig,
 } from "framer-motion";
 import {
   ArrowRight,
@@ -27,11 +29,15 @@ import {
   Plus,
   Minus,
   MessageCircle,
+  Search,
+  ArrowUp,
+  ImageOff,
 } from "lucide-react";
 import gsap from "gsap";
 import { useToast } from "../context/ToastContext";
 import { useCart, peso } from "../context/CartContext";
 import CartSidebar from "../components/Cart/CartSidebar";
+import { serviceTheme } from "../lib/serviceImage";
 
 /* ── Social Icons ─────────────────────────────────────────────────── */
 const FacebookIcon = () => <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" /></svg>;
@@ -42,47 +48,50 @@ const YouTubeIcon = () => <svg viewBox="0 0 24 24" fill="currentColor" className
 const WhatsAppIcon = () => <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413z" /></svg>;
 
 /* ── Service Data ─────────────────────────────────────────────────── */
+// Every photo below was checked against its service name (free Unsplash License).
+const img = (id, w = 800) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&crop=entropy&w=${w}&h=${Math.round(w * 0.75)}&q=75`;
+
 const SVCS = {
   massage: {
     label: "Massage Therapy", icon: "💆", note: "Prices start at ₱749", color: { bg: "#0a3d30", glow: "rgba(10,61,48,0.38)", badge: "rgba(255,255,255,0.15)" }, list: [
-      { name: "Swedish Massage", price: 749, dur: "1 hr", img: "https://images.unsplash.com/photo-1600334089648-b0d9d3028eb2?auto=format&fit=crop&w=800&q=80", desc: "Classic relaxing full-body massage with long, gliding strokes to relieve tension." },
-      { name: "Deep Tissue Massage", price: 849, dur: "1 hr", img: "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=800&q=80", desc: "Firm pressure targeting deep muscle layers and chronic muscle tightness." },
-      { name: "Hilot Massage", price: 749, dur: "1 hr", img: "https://images.unsplash.com/photo-1519823551278-64ac928349d2?auto=format&fit=crop&w=800&q=80", desc: "Traditional Filipino healing massage using coconut oil and warm banana leaves." },
-      { name: "Traditional Massage", price: 749, dur: "1 hr", img: "https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=800&q=80", desc: "Standard restoration and relaxation massage utilizing moderate pressure." },
-      { name: "Thai Massage", price: 849, dur: "1 hr", img: "https://images.unsplash.com/photo-1512290923902-8a9f81dc236c?auto=format&fit=crop&w=800&q=80", desc: "Dynamic assisted stretching and targeted acupressure to restore flow and flexibility." },
-      { name: "Post Natal Massage", price: 899, dur: "1 hr", img: "https://images.unsplash.com/photo-1515377905703-c4788e51af15?auto=format&fit=crop&w=800&q=80", desc: "Restorative full-body therapy to support mothers in their healing after childbirth." },
-      { name: "Hard Massage", price: 849, dur: "1 hr", img: "https://images.unsplash.com/photo-1519689680058-324335c77eba?auto=format&fit=crop&w=800&q=80", desc: "Deep, intense localized pressure focused on severe stiffness and knots." },
-      { name: "Combination Swedish & Hilot", price: 899, dur: "1 hr", img: "https://images.unsplash.com/photo-1611078489935-0cb964de46d6?auto=format&fit=crop&w=800&q=80", desc: "A premium blend of Swedish relaxation strokes and traditional Hilot healing." },
-      { name: "Ventosa w/ Massage", price: 999, dur: "1 hr", img: "https://images.unsplash.com/photo-1519824206182-41622907f7e3?auto=format&fit=crop&w=800&q=80", desc: "Cupping therapy combined with a standard relaxation massage to draw out body toxins." },
-      { name: "Lymphatic Massage", price: 999, dur: "1 hr", img: "https://images.unsplash.com/photo-1600334129128-685c5582fd35?auto=format&fit=crop&w=800&q=80", desc: "Gentle drainage to boost lymphatic circulation and reduce physical inflammation." },
-      { name: "Pre-Natal Massage", price: 899, dur: "1 hr", img: "https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&w=800&q=80", desc: "Gentle, specialized positioning to alleviate back tension for expecting mothers." },
-      { name: "Body Scrub / Massage", price: 999, dur: "1.5 hrs", img: "https://images.unsplash.com/photo-1552693673-1bf958298935?auto=format&fit=crop&w=800&q=80", desc: "Invigorating exfoliating scrub followed by a deep full-body relaxation massage." },
-      { name: "Couple Massage", price: 999, dur: "1 hr", img: "https://images.unsplash.com/photo-1519823551278-64ac928349d2?auto=format&fit=crop&w=800&q=80", desc: "Synchronized relaxation therapy for two in the same home-spa setting." },
+      { name: "Swedish Massage", price: 749, dur: "1 hr", img: img("1639162906614-0603b0ae95fd"), desc: "Classic relaxing full-body massage with long, gliding strokes to relieve tension." },
+      { name: "Deep Tissue Massage", price: 849, dur: "1 hr", img: img("1741522509438-a120c0bb5e88"), desc: "Firm pressure targeting deep muscle layers and chronic muscle tightness." },
+      { name: "Hilot Massage", price: 749, dur: "1 hr", img: img("1544161515-4ab6ce6db874"), desc: "Traditional Filipino healing massage using coconut oil and warm banana leaves." },
+      { name: "Traditional Massage", price: 749, dur: "1 hr", img: img("1745327883508-b6cd32e5dde5"), desc: "Standard restoration and relaxation massage utilizing moderate pressure." },
+      { name: "Thai Massage", price: 849, dur: "1 hr", img: img("1775133262667-316bd4d9e5b5"), desc: "Dynamic assisted stretching and targeted acupressure to restore flow and flexibility." },
+      { name: "Post Natal Massage", price: 899, dur: "1 hr", img: img("1519824145371-296894a0daa9"), desc: "Restorative full-body therapy to support mothers in their healing after childbirth." },
+      { name: "Hard Massage", price: 849, dur: "1 hr", img: img("1591343395082-e120087004b4"), desc: "Deep, intense localized pressure focused on severe stiffness and knots." },
+      { name: "Combination Swedish & Hilot", price: 899, dur: "1 hr", img: img("1519823551278-64ac92734fb1"), desc: "A premium blend of Swedish relaxation strokes and traditional Hilot healing." },
+      { name: "Ventosa w/ Massage", price: 999, dur: "1 hr", img: img("1598555748505-ccca0d9b9f7b"), desc: "Cupping therapy combined with a standard relaxation massage to draw out body toxins." },
+      { name: "Lymphatic Massage", price: 999, dur: "1 hr", img: img("1712638932314-e2b185ca0930"), desc: "Gentle drainage to boost lymphatic circulation and reduce physical inflammation." },
+      { name: "Pre-Natal Massage", price: 899, dur: "1 hr", img: img("1711313532327-2f47602eb6ba"), desc: "Gentle, specialized positioning to alleviate back tension for expecting mothers." },
+      { name: "Body Scrub / Massage", price: 999, dur: "1.5 hrs", img: img("1627435600376-3135aa112b47"), desc: "Invigorating exfoliating scrub followed by a deep full-body relaxation massage." },
+      { name: "Couple Massage", price: 999, dur: "1 hr", img: img("1600334129128-685c5582fd35"), desc: "Synchronized relaxation therapy for two in the same home-spa setting." },
     ]
   },
   nails: {
     label: "Nail Care", icon: "💅", note: "Prices from ₱299", color: { bg: "#6b5a2e", glow: "rgba(107,90,46,0.38)", badge: "rgba(255,255,255,0.15)" }, list: [
-      { name: "Manicure", price: 299, dur: "30 min", img: "https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=800&q=80", desc: "Professional manicure including shape refining, cuticle care, and choice polish." },
-      { name: "Pedicure", price: 299, dur: "30 min", img: "https://images.unsplash.com/photo-1519014816548-bf5fe059798b?auto=format&fit=crop&w=800&q=80", desc: "Relaxing pedicure soak, salt scrub exfoliation, shaping, and polish." },
-      { name: "Regular Nails (Mani & Pedi)", price: 399, dur: "1 hr", img: "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?auto=format&fit=crop&w=800&q=80", desc: "Comprehensive classic manicure and pedicure service package." },
-      { name: "Manigel", price: 699, dur: "1 hr", img: "https://images.unsplash.com/photo-1632345031435-8797b2d58045?auto=format&fit=crop&w=800&q=80", desc: "Long-lasting gel manicure cured with UV/LED light for a shiny finish." },
-      { name: "Pedigel", price: 699, dur: "1 hr", img: "https://images.unsplash.com/photo-1519014816548-bf5fe059798b?auto=format&fit=crop&w=800&q=80", desc: "Extended-wear gel pedicure designed to look fresh for weeks." },
-      { name: "Gel Nails (Mani & Pedi)", price: 1199, dur: "1.5 hrs", img: "https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=800&q=80", desc: "Premium full gel manicure and pedicure combination package." },
-      { name: "ManePedi Foot Spa", price: 799, dur: "1 hr", img: "https://images.unsplash.com/photo-1519014816548-bf5fe059798b?auto=format&fit=crop&w=800&q=80", desc: "Manicure, pedicure, and deeply soothing therapeutic foot spa." },
-      { name: "Nails Extension", price: 1499, dur: "2 hrs", img: "https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=800&q=80", desc: "Full set extension using durable tips or forms for a natural, elegant look." },
-      { name: "Nails Extension with Design", price: 1699, dur: "2.5 hrs", img: "https://images.unsplash.com/photo-1607779097040-26e80aa78e66?auto=format&fit=crop&w=800&q=80", desc: "Nail extensions featuring custom hand-painted art or nail accents." },
-      { name: "Nails Extension Package", price: 1999, dur: "3 hrs", img: "https://images.unsplash.com/photo-1632345031435-8797b2d58045?auto=format&fit=crop&w=800&q=80", desc: "All-inclusive package covering extensions, custom art, and cuticle hydration." },
+      { name: "Manicure", price: 299, dur: "30 min", img: img("1690749138086-7422f71dc159"), desc: "Professional manicure including shape refining, cuticle care, and choice polish." },
+      { name: "Pedicure", price: 299, dur: "30 min", img: img("1664643411326-6c589531be3c"), desc: "Relaxing pedicure soak, salt scrub exfoliation, shaping, and polish." },
+      { name: "Regular Nails (Mani & Pedi)", price: 399, dur: "1 hr", img: img("1693776529070-2cdea397595b"), desc: "Comprehensive classic manicure and pedicure service package." },
+      { name: "Manigel", price: 699, dur: "1 hr", img: img("1632345031435-8727f6897d53"), desc: "Long-lasting gel manicure cured with UV/LED light for a shiny finish." },
+      { name: "Pedigel", price: 699, dur: "1 hr", img: img("1662132090867-57a37fa1edf8"), desc: "Extended-wear gel pedicure designed to look fresh for weeks." },
+      { name: "Gel Nails (Mani & Pedi)", price: 1199, dur: "1.5 hrs", img: img("1612887390768-fb02affea7a6"), desc: "Premium full gel manicure and pedicure combination package." },
+      { name: "ManePedi Foot Spa", price: 799, dur: "1 hr", img: img("1519415510236-718bdfcd89c8"), desc: "Manicure, pedicure, and deeply soothing therapeutic foot spa." },
+      { name: "Nails Extension", price: 1499, dur: "2 hrs", img: img("1770210257340-dc2b0f44642a"), desc: "Full set extension using durable tips or forms for a natural, elegant look." },
+      { name: "Nails Extension with Design", price: 1699, dur: "2.5 hrs", img: img("1754799670410-b282791342c3"), desc: "Nail extensions featuring custom hand-painted art or nail accents." },
+      { name: "Nails Extension Package", price: 1999, dur: "3 hrs", img: img("1777287216954-2b4b22bb6bf2"), desc: "All-inclusive package covering extensions, custom art, and cuticle hydration." },
     ]
   },
   other: {
     label: "Other Services", icon: "✨", note: "Ask for pricing", color: { bg: "#1e3a5f", glow: "rgba(30,58,95,0.38)", badge: "rgba(255,255,255,0.15)" }, list: [
-      { name: "Ear Wax Candling", price: null, dur: "30 min", img: "https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=800&q=80", desc: "Relaxing ear wax candling to promote warmth and inner ear pressure balance." },
-      { name: "Eyebrow Threading", price: null, dur: "15 min", img: "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?auto=format&fit=crop&w=800&q=80", desc: "Precise hair threading to groom and define natural eyebrow arches." },
-      { name: "Under Arm Waxing", price: null, dur: "20 min", img: "https://images.unsplash.com/photo-1552693673-1bf958298935?auto=format&fit=crop&w=800&q=80", desc: "Smooth hair removal for underarms using premium honey wax." },
-      { name: "Foot Spa", price: null, dur: "45 min", img: "https://images.unsplash.com/photo-1519014816548-bf5fe059798b?auto=format&fit=crop&w=800&q=80", desc: "Indulgent foot soak, scrub exfoliation, and moisturizing butter wrap." },
-      { name: "Eyelash Extensions", price: null, dur: "1.5 hrs", img: "https://images.unsplash.com/photo-1583001931096-959e9a1a6223?auto=format&fit=crop&w=800&q=80", desc: "Lightweight individual extensions for long, voluminous, beautiful lashes." },
-      { name: "Legs Waxing (Half or Full)", price: null, dur: "30 min", img: "https://images.unsplash.com/photo-1552693673-1bf958298935?auto=format&fit=crop&w=800&q=80", desc: "Complete or half-leg hair removal leaving skin smooth and soft." },
-      { name: "Paraffin Treatment (Hand & Foot)", price: null, dur: "45 min", img: "https://images.unsplash.com/photo-1519014816548-bf5fe059798b?auto=format&fit=crop&w=800&q=80", desc: "Warm soothing paraffin dip to deeply hydrate dry hands or tired feet." },
+      { name: "Ear Wax Candling", price: null, dur: "30 min", img: img("1674812709785-9497062872d0"), desc: "Relaxing ear wax candling to promote warmth and inner ear pressure balance." },
+      { name: "Eyebrow Threading", price: null, dur: "15 min", img: img("1790244342917-b08f24662dde"), desc: "Precise hair threading to groom and define natural eyebrow arches." },
+      { name: "Under Arm Waxing", price: null, dur: "20 min", img: img("1696192410531-dc179772a0e8"), desc: "Smooth hair removal for underarms using premium honey wax." },
+      { name: "Foot Spa", price: null, dur: "45 min", img: img("1577117633143-a2437fb9bdda"), desc: "Indulgent foot soak, scrub exfoliation, and moisturizing butter wrap." },
+      { name: "Eyelash Extensions", price: null, dur: "1.5 hrs", img: img("1589710751893-f9a6770ad71b"), desc: "Lightweight individual extensions for long, voluminous, beautiful lashes." },
+      { name: "Legs Waxing (Half or Full)", price: null, dur: "30 min", img: img("1788014085353-23ecfcc1b670"), desc: "Complete or half-leg hair removal leaving skin smooth and soft." },
+      { name: "Paraffin Treatment (Hand & Foot)", price: null, dur: "45 min", img: img("1715865821754-f8f8b8de9d19"), desc: "Warm soothing paraffin dip to deeply hydrate dry hands or tired feet." },
     ]
   },
 };
@@ -305,66 +314,75 @@ const FloatingPetals = ({ count = 6 }) => {
   );
 };
 
-/* ── Floating Cart FAB + Back To Top cluster ──────────────────────── */
-const FloatingActions = () => {
-  const { count, openCart, isOpen } = useCart();
-  const visible = count > 0;
+/* ── Service photo: fades in on load, falls back to a themed tile on error ── */
+const ServiceImage = ({ src, alt, category }) => {
+  const [state, setState] = useState("loading"); // loading | ready | error
+  const theme = serviceTheme(category);
   return (
-    <AnimatePresence>
-      {visible && !isOpen && (
-        <motion.div
-          key="fab-cluster"
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 24 }}
-          transition={{ duration: 0.3, ease: EASE }}
-          className="fixed bottom-6 right-5 z-[70] flex flex-col items-center gap-2.5 md:bottom-8 md:right-8"
-          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+    <div className="absolute inset-0">
+      {state !== "ready" && (
+        <div
+          className={`absolute inset-0 flex items-center justify-center ${state === "loading" ? "animate-pulse" : ""}`}
+          style={{ background: `linear-gradient(135deg,${theme.from},${theme.to})` }}
+          aria-hidden
         >
-          <motion.button
-            type="button"
-            aria-label={`Open cart, ${count} ${count === 1 ? "item" : "items"}`}
-            onClick={openCart}
-            whileHover={{ scale: 1.07 }}
-            whileTap={{ scale: 0.92 }}
-            className="relative flex h-14 w-14 items-center justify-center rounded-full md:h-[60px] md:w-[60px]"
-            style={{
-              background: "linear-gradient(135deg,#bfa15f,#e8cc8a)",
-              color: "#041e16",
-              boxShadow: count > 0 ? "0 12px 32px rgba(191,161,95,0.55)" : "0 10px 28px rgba(191,161,95,0.45)",
-            }}
-          >
-            {count > 0 && (
-              <motion.span
-                key={count}
-                initial={{ scale: 1.5 }}
-                animate={{ scale: 1 }}
-                className="absolute inset-0 rounded-full"
-                style={{ border: "2px solid rgba(232,204,138,0.7)" }}
-              />
-            )}
-            <ShoppingCart className="h-6 w-6" strokeWidth={2.4} />
-            <AnimatePresence mode="popLayout">
-              {count > 0 && (
-                <motion.span
-                  key={count}
-                  initial={{ scale: 0, y: 8 }}
-                  animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0 }}
-                  transition={{ type: "spring", stiffness: 500, damping: 22 }}
-                  className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[11px] font-black tabular-nums"
-                  style={{ background: "#041e16", color: "#e8cc8a", border: "2px solid #faf9f7" }}
-                >
-                  {count > 99 ? "99+" : count}
-                </motion.span>
-              )}
-            </AnimatePresence>
-          </motion.button>
-        </motion.div>
+          {state === "error" ? (
+            <span className="flex flex-col items-center gap-1 text-white/80">
+              <span className="text-3xl">{theme.emoji}</span>
+              <ImageOff className="w-3.5 h-3.5 opacity-60" />
+            </span>
+          ) : null}
+        </div>
       )}
-    </AnimatePresence>
+      {state !== "error" && (
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setState("ready")}
+          onError={() => setState("error")}
+          className={`w-full h-full object-cover transition-[opacity,transform] duration-700 ease-out group-hover:scale-[1.06] ${state === "ready" ? "opacity-100" : "opacity-0"}`}
+        />
+      )}
+    </div>
   );
 };
+
+/* ── Thin gold reading-progress bar under the navbar ─────────────── */
+const ScrollProgress = () => {
+  const { scrollYProgress } = useScroll();
+  const scaleX = useSpring(scrollYProgress, { stiffness: 140, damping: 26, mass: 0.3 });
+  return (
+    <motion.div
+      aria-hidden
+      className="fixed top-0 left-0 right-0 h-[3px] z-[60] origin-left"
+      style={{ scaleX, background: "linear-gradient(90deg,#bfa15f,#e8cc8a)" }}
+    />
+  );
+};
+
+/* ── Back-to-top button (appears after the hero) ───────────────────── */
+const BackToTop = ({ show }) => (
+  <AnimatePresence>
+    {show && (
+      <motion.button
+        type="button"
+        aria-label="Back to top"
+        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 16 }}
+        whileHover={{ y: -3 }}
+        whileTap={{ scale: 0.92 }}
+        transition={{ duration: 0.25, ease: EASE }}
+        className={`fixed right-5 md:right-8 z-[65] flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-emerald-950 shadow-lg shadow-black/10 border border-slate-200 backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f] bottom-6 md:bottom-8`}
+      >
+        <ArrowUp className="w-4 h-4" strokeWidth={2.5} />
+      </motion.button>
+    )}
+  </AnimatePresence>
+);
 
 /* ── Service Card with Spotlight + Add to Cart ──────────────────── */
 const Card = ({ s, i, cat, catKey }) => {
@@ -376,6 +394,11 @@ const Card = ({ s, i, cat, catKey }) => {
   const atMax = qty >= 20;
 
   const handleAdd = () => {
+    // Guard against malformed catalogue entries before they reach the cart.
+    if (!Number.isFinite(s.price) || s.price <= 0) {
+      toast.error("This service can't be added right now. Please inquire instead.", { title: "Unavailable" });
+      return;
+    }
     addItem(
       { id: serviceId, name: s.name, price: s.price, dur: s.dur, img: s.img, desc: s.desc },
       { key: catKey, label: cat.label, icon: cat.icon }
@@ -394,17 +417,18 @@ const Card = ({ s, i, cat, catKey }) => {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 36 }}
+      layout
+      initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.55, delay: i * 0.055, ease: EASE }}
-      whileHover={{ y: -14, transition: { duration: 0.3 } }}
-      className="group flex flex-col rounded-[28px] overflow-hidden"
-      style={{ background: "linear-gradient(145deg,#fdfdfc,#f7f2ea)", boxShadow: "16px 16px 40px #e4ddd3,-8px -8px 22px #fff,inset 2px 2px 4px rgba(255,255,255,0.9)", border: "1px solid rgba(255,255,255,0.9)" }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ duration: 0.45, delay: Math.min(i, 8) * 0.045, ease: EASE }}
+      whileHover={{ y: -6, transition: { duration: 0.25 } }}
+      className="group flex flex-col rounded-3xl overflow-hidden bg-white border border-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.05)] hover:shadow-[0_18px_40px_rgba(15,23,42,0.10)] transition-shadow duration-300"
     >
       <SpotlightCard spotlightColor={`${cat.color.bg}22`} className="flex flex-col flex-1">
-        <div className="relative h-52 overflow-hidden flex-shrink-0">
-          <motion.img src={s.img} alt={s.name} className="w-full h-full object-cover" whileHover={{ scale: 1.08 }} transition={{ duration: 0.6 }} loading="lazy" />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+        <div className="relative aspect-[4/3] overflow-hidden flex-shrink-0">
+          <ServiceImage src={s.img} alt={s.name} category={cat.label} />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/5 to-transparent pointer-events-none" />
           <span className="absolute bottom-3 left-3 text-[10px] font-bold text-white px-2.5 py-1.5 rounded-lg flex items-center gap-1.5" style={{ background: "rgba(0,0,0,0.52)", backdropFilter: "blur(8px)" }}>
             <Clock className="w-3 h-3 text-amber-300" />{s.dur}
           </span>
@@ -424,7 +448,7 @@ const Card = ({ s, i, cat, catKey }) => {
         </div>
         <div className="flex-1 flex flex-col p-5">
           <h4 className="font-bold text-slate-800 text-[15px] leading-snug tracking-tight group-hover:text-emerald-900 transition-colors mb-2">{s.name}</h4>
-          <p className="text-xs text-slate-400 leading-relaxed flex-1">{s.desc}</p>
+          <p className="text-xs text-slate-500 leading-relaxed flex-1">{s.desc}</p>
           <div className="flex items-center justify-between pt-4 mt-4 border-t border-slate-100 gap-3">
             <div className="min-w-0">{s.price ? <span className="text-lg font-black text-emerald-900">₱{s.price.toLocaleString()}</span> : <span className="text-xs font-semibold text-slate-400 italic">Call for pricing</span>}</div>
 
@@ -484,7 +508,7 @@ const NAV_LINKS = [
   { href: "#story", label: "Our Story", Icon: Leaf },
   { href: "#services", label: "Services", Icon: Star },
   { href: "#how-it-works", label: "How It Works", Icon: Calendar },
-  { href: "#testimonials", label: "Reviews", Icon: Star },
+  { href: "#testimonials", label: "Reviews", Icon: Quote },
 ];
 
 const drawerContainerV = { hidden: {}, show: { transition: { staggerChildren: 0.055, delayChildren: 0.1 } } };
@@ -499,7 +523,11 @@ export default function LandingPage() {
   const [activeSection, setActiveSection] = useState("");
   const [tab, setTab] = useState("massage");
   const [showAll, setShowAll] = useState(false);
+  const [query, setQuery] = useState("");
+  const [queryError, setQueryError] = useState("");
+  const [pastHero, setPastHero] = useState(false);
   const mqRef = useRef(null);
+  const tabRefs = useRef({});
 
   const { count, subtotal, openCart } = useCart();
 
@@ -518,7 +546,9 @@ export default function LandingPage() {
       if (!ticking) {
         window.requestAnimationFrame(() => {
           const isScrolled = window.scrollY > 40;
+          const beyondHero = window.scrollY > window.innerHeight * 0.9;
           setScrolled((prev) => (prev !== isScrolled ? isScrolled : prev));
+          setPastHero((prev) => (prev !== beyondHero ? beyondHero : prev));
           ticking = false;
         });
         ticking = true;
@@ -599,7 +629,48 @@ export default function LandingPage() {
   }, []);
 
   const cat = SVCS[tab];
+  const MAX_QUERY = 40;
+  const q = query.trim().toLowerCase();
+  // While searching, look across every category so guests don't have to guess the tab.
+  const results = useMemo(() => {
+    if (!q) return null;
+    return Object.entries(SVCS).flatMap(([key, c]) =>
+      c.list
+        .filter((s) => s.name.toLowerCase().includes(q) || s.desc.toLowerCase().includes(q))
+        .map((s) => ({ s, key, c }))
+    );
+  }, [q]);
   const vis = showAll ? cat.list : cat.list.slice(0, 6);
+
+  const onQueryChange = (e) => {
+    const raw = e.target.value;
+    // Allow letters, numbers, spaces and a few punctuation marks used in service names.
+    if (/[^\p{L}\p{N}\s&/().,'-]/u.test(raw)) {
+      setQueryError("Use letters, numbers and basic punctuation only.");
+      return;
+    }
+    if (raw.length > MAX_QUERY) {
+      setQueryError(`Keep your search under ${MAX_QUERY} characters.`);
+      return;
+    }
+    setQueryError("");
+    setQuery(raw);
+  };
+
+  const onTabKey = (e) => {
+    const keys = Object.keys(SVCS);
+    const idx = keys.indexOf(tab);
+    let next = null;
+    if (e.key === "ArrowRight") next = keys[(idx + 1) % keys.length];
+    else if (e.key === "ArrowLeft") next = keys[(idx - 1 + keys.length) % keys.length];
+    else if (e.key === "Home") next = keys[0];
+    else if (e.key === "End") next = keys[keys.length - 1];
+    if (!next) return;
+    e.preventDefault();
+    setTab(next);
+    setShowAll(false);
+    tabRefs.current[next]?.focus();
+  };
   const social = [
     { I: FacebookIcon, label: "Facebook", href: "https://facebook.com/cozyblissful", hover: "#1877F2" },
     { I: InstagramIcon, label: "Instagram", href: "https://instagram.com/cozyblissful", hover: "#E4405F" },
@@ -610,10 +681,12 @@ export default function LandingPage() {
   ];
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen overflow-x-hidden selection:bg-emerald-200 selection:text-emerald-900" style={{ fontFamily: "'Inter',sans-serif", background: "#faf9f7" }}>
 
       {/* ── GLOBAL INTERACTIVE LAYERS ── */}
-      <FloatingActions />
+      <ScrollProgress />
+      <BackToTop show={pastHero} />
 
       {/* ── GLASSMORPHISM NAVBAR ── */}
       <motion.header
@@ -861,7 +934,7 @@ export default function LandingPage() {
         <Orb style={{ width: 580, height: 580, right: "1%", top: "3%", background: "radial-gradient(circle,rgba(191,161,95,0.14) 0%,transparent 68%)" }} dur={12} />
         <Orb style={{ width: 360, height: 360, left: "0%", bottom: "4%", background: "radial-gradient(circle,rgba(52,201,158,0.09) 0%,transparent 70%)" }} delay={3} dur={15} />
         <Orb style={{ width: 220, height: 220, left: "30%", top: "20%", background: "radial-gradient(circle,rgba(191,161,95,0.06) 0%,transparent 70%)" }} delay={6} dur={18} />
-        <FloatingPetals count={16} />
+        <FloatingPetals count={7} />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 w-full pt-32 pb-24">
           <div className="flex flex-col lg:flex-row items-center gap-12 lg:gap-16">
@@ -1268,42 +1341,49 @@ export default function LandingPage() {
 
       {/* ── HOW IT WORKS ── */}
       <section id="how-it-works" className="py-20 md:py-28 px-4 sm:px-6 relative overflow-hidden scroll-mt-16 landing-section" style={{ background: "linear-gradient(180deg,#faf9f7 0%,#f2ebe0 100%)" }}>
-        <ParImg src="https://images.unsplash.com/photo-1552693673-1bf958298935?auto=format&fit=crop&w=400&q=50" alt="" className="absolute right-[-4%] top-[6%] w-60 h-72 rounded-3xl opacity-[0.07] hidden md:block" strength={0.1} />
         <div className="max-w-6xl mx-auto relative">
           <Reveal className="text-center mb-10 md:mb-14">
             <span className="inline-block px-4 py-1.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60 mb-4">Simple Process</span>
             <h2 className="text-3xl sm:text-4xl md:text-5xl font-black text-slate-800 leading-tight" style={{ fontFamily: "'Playfair Display', serif" }}>How It Works</h2>
-            <p className="text-slate-400 max-w-xs mx-auto mt-3 text-sm leading-relaxed">Three simple steps to your perfect salon & spa experience.</p>
+            <p className="text-slate-500 max-w-xs mx-auto mt-3 text-sm leading-relaxed">Three simple steps to your perfect salon & spa experience.</p>
           </Reveal>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-8">
+          <div className="relative grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
+            {/* connector line (desktop) */}
+            <motion.div aria-hidden initial={{ scaleX: 0 }} whileInView={{ scaleX: 1 }} viewport={{ once: true, margin: "-80px" }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }}
+              className="hidden md:block absolute left-[16%] right-[16%] top-[176px] h-px origin-left z-0"
+              style={{ background: "linear-gradient(90deg,transparent,rgba(191,161,95,0.6),transparent)" }} />
             {[
-              { icon: Calendar, color: "#0a3d30", bg: "rgba(10,61,48,0.1)", title: "Book Your Visit", desc: "Choose your service online or by phone, pick a date & time — and we'll handle the rest." },
-              { icon: UserCheck, color: "#6b5a2e", bg: "rgba(107,90,46,0.1)", title: "We Assign Your Specialist", desc: "Our admin team carefully matches you with a certified therapist suited for your chosen treatment." },
-              { icon: Star, color: "#1e3a5f", bg: "rgba(30,58,95,0.1)", title: "Arrive & Unwind", desc: "Walk into your private suite, breathe in the ambiance, and let our specialists work their magic." },
+              { icon: Calendar, color: "#0a3d30", title: "Book Your Visit", img: img("1741316039916-b09da8daa02c", 700), alt: "Spa reception desk", desc: "Pick your treatments, choose a date and time online — or simply walk in. We confirm right away." },
+              { icon: UserCheck, color: "#6b5a2e", title: "Meet Your Specialist", img: img("1706795033728-9232ef548a16", 700), alt: "Certified therapist giving a facial massage", desc: "We match you with a certified therapist who specialises in the treatment you chose." },
+              { icon: Leaf, color: "#1e3a5f", title: "Relax & Unwind", img: img("1600334089648-b0d9d3028eb2", 700), alt: "Hot stone massage in a calm private suite", desc: "Settle into a private suite, breathe in the calm, and let our specialists take care of the rest." },
             ].map((step, idx) => {
               const Icon = step.icon;
               return (
-                <Reveal key={step.title} delay={idx * 0.14}>
-                  <SpotlightCard spotlightColor={`${step.color}14`}
-                    className="p-8 rounded-3xl text-left relative overflow-hidden group cursor-default h-full"
-                    style={{ background: "linear-gradient(145deg,#fdfdfc,#faf8f5)", boxShadow: "20px 20px 44px #ede7de,-8px -8px 24px #fff,inset 2px 2px 4px rgba(255,255,255,0.85)", border: "1px solid rgba(255,255,255,0.9)" }}>
-                    <motion.div whileHover={{ y: -8 }} transition={{ duration: 0.28 }}>
-                      <div className="flex items-start justify-between mb-7">
-                        <motion.div whileHover={{ rotate: [0, -8, 8, 0] }} transition={{ duration: 0.4 }}
-                          className="w-14 h-14 rounded-2xl flex items-center justify-center"
-                          style={{ background: step.bg, border: `1px solid ${step.color}22` }}>
-                          <Icon className="w-6 h-6" style={{ color: step.color }} />
-                        </motion.div>
-                        <span className="text-6xl font-black select-none" style={{ color: "rgba(0,0,0,0.04)" }}>{String(idx + 1).padStart(2, "0")}</span>
+                <Reveal key={step.title} delay={idx * 0.12} className="relative z-10">
+                  <motion.article whileHover={{ y: -6 }} transition={{ duration: 0.25 }}
+                    className="group h-full rounded-3xl overflow-hidden bg-white border border-slate-200/70 shadow-[0_8px_24px_rgba(15,23,42,0.05)] hover:shadow-[0_18px_40px_rgba(15,23,42,0.10)] transition-shadow duration-300">
+                    <div className="relative h-44 overflow-hidden">
+                      <img src={step.img} alt={step.alt} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
+                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-black tracking-widest text-white bg-black/35 backdrop-blur-md">STEP {String(idx + 1).padStart(2, "0")}</span>
+                    </div>
+                    <div className="relative px-6 pb-7 pt-9">
+                      <div className="absolute -top-6 left-6 w-12 h-12 rounded-2xl flex items-center justify-center bg-white shadow-md border border-slate-100 transition-transform duration-300 group-hover:-rotate-6">
+                        <Icon className="w-5 h-5" style={{ color: step.color }} />
                       </div>
-                      <h3 className="text-base font-bold text-slate-800 mb-3">{step.title}</h3>
-                      <p className="text-sm text-slate-400 leading-relaxed">{step.desc}</p>
-                    </motion.div>
-                  </SpotlightCard>
+                      <h3 className="text-base font-bold text-slate-800 mb-2">{step.title}</h3>
+                      <p className="text-sm text-slate-500 leading-relaxed">{step.desc}</p>
+                    </div>
+                  </motion.article>
                 </Reveal>
               );
             })}
           </div>
+          <Reveal delay={0.3} className="text-center mt-10">
+            <Link to="/register" className="inline-flex items-center gap-2 text-sm font-bold text-emerald-900 hover:gap-3 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f] rounded-lg px-2 py-1">
+              Start booking <ArrowRight className="w-4 h-4" />
+            </Link>
+          </Reveal>
         </div>
       </section>
 
@@ -1364,40 +1444,98 @@ export default function LandingPage() {
             </AnimatePresence>
           </Reveal>
           <Reveal delay={0.1} className="flex overflow-x-auto no-scrollbar py-2 px-1 justify-start sm:justify-center gap-2.5 sm:gap-3.5 mb-10 flex-nowrap sm:flex-wrap">
-            <div role="tablist" aria-label="Service categories" className="flex flex-nowrap sm:flex-wrap justify-start sm:justify-center gap-2.5 sm:gap-3.5 w-full">
+            <div role="tablist" aria-label="Service categories" onKeyDown={onTabKey} className={`flex flex-nowrap sm:flex-wrap justify-start sm:justify-center gap-2.5 sm:gap-3.5 w-full transition-opacity ${results ? "opacity-50" : ""}`}>
             {Object.entries(SVCS).map(([key, c]) => (
-              <motion.button key={key} role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setShowAll(false); }}
-                className="flex-shrink-0 flex items-center gap-2 px-5 py-3 rounded-2xl text-xs font-bold transition-all duration-300"
-                style={tab === key
-                  ? { background: c.color.bg, color: "#fff", boxShadow: "0 8px 28px " + c.color.glow }
-                  : { background: "linear-gradient(145deg,#fdfdfc,#f4ede1)", color: "#64748b", boxShadow: "4px 4px 10px #e6dfd5,-4px -4px 10px #fff", border: "1px solid rgba(0,0,0,0.04)" }}
-                whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}>
+              <motion.button key={key} role="tab" id={`tab-${key}`} aria-selected={tab === key} aria-controls="service-panel" tabIndex={tab === key ? 0 : -1}
+                ref={(el) => { tabRefs.current[key] = el; }}
+                onClick={() => { setTab(key); setShowAll(false); setQuery(""); setQueryError(""); }}
+                className="flex-shrink-0 flex items-center gap-2 px-5 py-3 rounded-2xl text-xs font-bold transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f] focus-visible:ring-offset-2"
+                style={tab === key && !results
+                  ? { background: c.color.bg, color: "#fff", boxShadow: "0 8px 24px " + c.color.glow }
+                  : { background: "#fff", color: "#64748b", border: "1px solid rgba(15,23,42,0.08)", boxShadow: "0 1px 2px rgba(15,23,42,0.04)" }}
+                whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }}>
                 <span>{c.icon}</span><span>{c.label}</span>
-                <span className="ml-1 px-2 py-0.5 rounded-full text-[9px] font-bold" style={{ background: tab === key ? c.color.badge : "rgba(0,0,0,0.07)", color: tab === key ? "#fff" : "#94a3b8" }}>{c.list.length}</span>
+                <span className="ml-1 px-2 py-0.5 rounded-full text-[9px] font-bold" style={{ background: tab === key && !results ? c.color.badge : "rgba(0,0,0,0.07)", color: tab === key && !results ? "#fff" : "#94a3b8" }}>{c.list.length}</span>
               </motion.button>
             ))}
             </div>
           </Reveal>
-          <AnimatePresence mode="wait">
-            <motion.div key={tab + "-note"} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.35, ease: EASE }} className="text-center mb-8">
-              <span className="text-xs font-bold px-4 py-2 rounded-xl" style={{ background: cat?.color.bg + "18", color: cat?.color.bg }}>{cat?.icon} {cat?.note}</span>
-            </motion.div>
-          </AnimatePresence>
-          <AnimatePresence mode="wait">
-            <motion.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
-              {vis.map((s, i) => <Card key={s.name} s={s} i={i} cat={cat} catKey={tab} />)}
-            </motion.div>
-          </AnimatePresence>
-          {cat.list.length > 6 && (
-            <Reveal className="text-center mt-10">
-              <motion.button onClick={() => setShowAll(v => !v)}
-                className="inline-flex items-center gap-2 px-8 py-3.5 rounded-2xl font-bold text-sm hover:scale-105 transition-all duration-300"
-                style={{ background: "linear-gradient(145deg,#fdfdfc,#f4ede1)", color: cat.color.bg, border: "1.5px solid " + cat.color.bg + "30", boxShadow: "6px 6px 18px #e6dfd5,-4px -4px 12px #fff" }}
-                whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }}>
+          {/* Search — validated, searches every category */}
+          <div className="w-full max-w-[30rem] mx-auto mb-8">
+            <label htmlFor="service-search" className="sr-only">Search services</label>
+            <div className={`relative flex items-center rounded-2xl bg-white border transition-all duration-200 focus-within:shadow-[0_0_0_4px_rgba(191,161,95,0.18)] ${queryError ? "border-red-300" : "border-slate-200 focus-within:border-[#bfa15f]"}`}>
+              <Search className="absolute left-4 w-4 h-4 text-slate-400 pointer-events-none" />
+              <input
+                id="service-search"
+                type="search"
+                inputMode="search"
+                autoComplete="off"
+                value={query}
+                onChange={onQueryChange}
+                onKeyDown={(e) => { if (e.key === "Escape") { setQuery(""); setQueryError(""); } }}
+                maxLength={MAX_QUERY + 1}
+                placeholder="Search a treatment, e.g. Hilot, gel, waxing"
+                aria-invalid={!!queryError}
+                aria-describedby={queryError ? "service-search-error" : undefined}
+                className="w-full bg-transparent pl-11 pr-11 py-3.5 text-sm text-slate-700 placeholder:text-slate-400 outline-none [&::-webkit-search-cancel-button]:hidden"
+              />
+              <AnimatePresence>
+                {query && (
+                  <motion.button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => { setQuery(""); setQueryError(""); }}
+                    initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }}
+                    className="absolute right-3 flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </motion.button>
+                )}
+              </AnimatePresence>
+            </div>
+            <div className="min-h-[20px] mt-1.5 px-1 text-center" aria-live="polite">
+              {queryError ? (
+                <p id="service-search-error" className="text-[11px] font-semibold text-red-500">{queryError}</p>
+              ) : results ? (
+                <p className="text-[11px] font-semibold text-slate-400">
+                  {results.length} {results.length === 1 ? "result" : "results"} for “{query.trim()}”
+                </p>
+              ) : (
+                <p className="text-[11px] font-semibold" style={{ color: cat.color.bg }}>{cat.icon} {cat.note}</p>
+              )}
+            </div>
+          </div>
+
+          <div id="service-panel" role="tabpanel" aria-labelledby={results ? undefined : `tab-${tab}`}>
+            <AnimatePresence mode="wait">
+              {results && results.length === 0 ? (
+                <motion.div key="empty" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="text-center py-16 px-6 rounded-3xl bg-white border border-dashed border-slate-200">
+                  <Search className="w-8 h-8 mx-auto text-slate-300 mb-3" />
+                  <p className="font-bold text-slate-700">No treatments match “{query.trim()}”</p>
+                  <p className="text-sm text-slate-400 mt-1">Try another word, or message us and we'll help you choose.</p>
+                  <button type="button" onClick={() => setQuery("")} className="mt-5 text-xs font-bold text-emerald-800 underline underline-offset-4">Clear search</button>
+                </motion.div>
+              ) : (
+                <motion.div key={results ? "search" : tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}
+                  className="grid grid-cols-1 min-[560px]:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
+                  {results
+                    ? results.map(({ s, key, c }, i) => <Card key={key + s.name} s={s} i={i} cat={c} catKey={key} />)
+                    : vis.map((s, i) => <Card key={s.name} s={s} i={i} cat={cat} catKey={tab} />)}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+          {!results && cat.list.length > 6 && (
+            <div className="text-center mt-10">
+              <motion.button type="button" onClick={() => setShowAll(v => !v)} aria-expanded={showAll}
+                className="inline-flex items-center gap-2 px-7 py-3 rounded-2xl font-bold text-sm bg-white transition-colors duration-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bfa15f]"
+                style={{ color: cat.color.bg, border: "1.5px solid " + cat.color.bg + "30" }}
+                whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }}>
                 <motion.span animate={{ rotate: showAll ? 180 : 0 }} transition={{ duration: 0.3 }}><ChevronDown className="w-4 h-4" /></motion.span>
-                {showAll ? "Show Less" : "View All " + cat.list.length + " " + cat.label + " Services"}
+                {showAll ? "Show less" : `View all ${cat.list.length} ${cat.label.replace(/ services$/i, "")} services`}
               </motion.button>
-            </Reveal>
+            </div>
           )}
         </div>
       </section>
@@ -1535,5 +1673,6 @@ export default function LandingPage() {
       {/* ── CART SIDEBAR ── */}
       <CartSidebar onLockChange={handleCartLock} />
     </div>
+    </MotionConfig>
   );
 }

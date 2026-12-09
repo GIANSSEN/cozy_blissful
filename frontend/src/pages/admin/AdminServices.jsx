@@ -44,7 +44,7 @@ const TOKENS = {
 const INITIAL_SERVICES = [
   { id: 1,  name: 'Swedish Massage',            category: 'Massage Therapy', price: 749,  duration: 60,  status: 'active',   description: 'Classic relaxing full-body massage with long, gliding strokes.' },
   { id: 2,  name: 'Deep Tissue Massage',        category: 'Massage Therapy', price: 849,  duration: 60,  status: 'active',   description: 'Firm pressure targeting deep muscle layers and chronic tension.' },
-  { id: 3,  name: 'Hilot Massage',              category: 'Massage Therapy', price: 749,  duration: 60,  status: 'active',   description: 'Traditional Filipino healing massage using coconut oil.' },
+  { id: 3,  name: 'Traditional Massage',        category: 'Massage Therapy', price: 749,  duration: 60,  status: 'active',   description: 'Standard relaxation massage using medium pressure.' },
   { id: 4,  name: 'Thai Massage',               category: 'Massage Therapy', price: 849,  duration: 60,  status: 'active',   description: 'Assisted stretching and acupressure for flexibility.' },
   { id: 5,  name: 'Post Natal Massage',         category: 'Massage Therapy', price: 899,  duration: 60,  status: 'active',   description: 'Gentle restorative massage for mothers after childbirth.' },
   { id: 6,  name: 'Couple Massage',             category: 'Massage Therapy', price: 999,  duration: 60,  status: 'active',   description: 'Simultaneous massage for two — perfect for partners or friends.' },

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -19,9 +19,14 @@ import {
   CalendarX, CalendarCheck, Ban, Info, ShieldCheck,
   CheckCircle2, Compass, Heart, MapPin,
   Banknote, Wallet, Receipt, User, Mail, Check,
-  CheckCheck, ExternalLink, Sparkles, ShoppingCart,
-  Home, Building2,
+  CheckCheck, ExternalLink, Sparkles,
+  Home, Building2, Search,
 } from 'lucide-react';
+import { resolveServiceImage, serviceTheme } from '../../lib/serviceImage';
+import {
+  LIMITS, SALON_OPEN_MIN, SALON_CLOSE_MIN,
+  normalizePhPhone, formatPhPhoneInput, validateDetails, validateSchedule, mapServerErrors,
+} from '../../lib/bookingValidation';
 
 // ─── LUXURY DESIGN SYSTEM TOKENS ─────────────────────────────────────────────
 const B = {
@@ -102,221 +107,302 @@ const statusStyle = (status) => {
 };
 
 // ─── STEP INDICATOR ─────────────────────────────────────────────────────────
-const StepIndicator = ({ step }) => (
-  <div className="flex items-center justify-center gap-1 sm:gap-1.5 mb-6" role="list" aria-label="Booking steps">
+// Connectors stretch to fill the header so the tracker looks balanced at any
+// modal width; labels collapse to the active step on narrow screens.
+const StepIndicator = ({ step, onStepClick }) => (
+  <ol className="flex items-start w-full max-w-2xl mx-auto" aria-label="Booking steps">
     {STEP_LABELS.map((label, i) => {
       const isActive = i === step;
       const isDone = i < step;
+      const clickable = isDone && !!onStepClick;
       return (
-        <React.Fragment key={i}>
-          <div className="flex flex-col items-center gap-1 min-w-0" role="listitem">
-            <div
+        <li key={label} className={`flex items-start ${i < STEP_LABELS.length - 1 ? 'flex-1' : ''}`}>
+          <div className="flex flex-col items-center gap-1.5 w-16 sm:w-24 flex-shrink-0">
+            <button
+              type="button"
+              disabled={!clickable}
+              onClick={() => onStepClick?.(i)}
+              title={isDone ? `Back to ${label}` : label}
               aria-current={isActive ? 'step' : undefined}
-              aria-label={`Step ${i + 1}: ${label}${isDone ? ' (completed)' : isActive ? ' (current)' : ''}`}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[11px] sm:text-xs font-black transition-all duration-300 flex-shrink-0"
+              aria-label={`Step ${i + 1}: ${label}${isDone ? ' (completed — tap to edit)' : isActive ? ' (current)' : ''}`}
+              className={`relative w-9 h-9 rounded-full flex items-center justify-center text-xs font-black transition-all duration-300 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${clickable ? 'cursor-pointer hover:scale-105' : ''}`}
               style={{
                 background: isDone
                   ? 'linear-gradient(135deg,#bfa15f,#e8cc8a)'
                   : isActive
                   ? 'linear-gradient(135deg,#062c22,#0a3d30)'
-                  : 'rgba(0,0,0,0.05)',
+                  : '#f1f5f9',
                 color: isDone ? '#041e16' : isActive ? '#fff' : '#94a3b8',
-                boxShadow: isActive ? '0 4px 12px rgba(6,44,34,0.25)' : 'none',
+                boxShadow: isActive ? '0 0 0 4px rgba(191,161,95,0.22), 0 6px 14px rgba(6,44,34,0.22)' : 'none',
               }}
             >
               {isDone ? <Check className="w-4 h-4 stroke-[3]" /> : i + 1}
-            </div>
-            <span className="text-[9px] font-bold hidden sm:block tracking-tight" style={{ color: isActive ? '#062c22' : '#94a3b8' }}>
+            </button>
+            <span
+              className={`text-[10px] sm:text-[11px] leading-tight text-center font-bold ${isActive ? 'block' : 'hidden sm:block'}`}
+              style={{ color: isActive ? '#062c22' : isDone ? '#8c7033' : '#94a3b8' }}
+            >
               {label}
             </span>
           </div>
           {i < STEP_LABELS.length - 1 && (
-            <div
-              aria-hidden="true"
-              className="w-4 sm:w-14 h-0.5 mx-0.5 rounded-full transition-all duration-300 flex-shrink-0"
-              style={{ background: i < step ? 'linear-gradient(90deg,#bfa15f,#e8cc8a)' : 'rgba(0,0,0,0.08)' }}
-            />
+            <div aria-hidden="true" className="flex-1 h-[3px] mt-[17px] -mx-3 sm:-mx-5 rounded-full bg-slate-100 overflow-hidden">
+              <motion.div
+                className="h-full rounded-full"
+                style={{ background: 'linear-gradient(90deg,#bfa15f,#e8cc8a)', originX: 0 }}
+                initial={false}
+                animate={{ scaleX: i < step ? 1 : 0 }}
+                transition={{ duration: 0.4, ease: 'easeOut' }}
+              />
+            </div>
           )}
-        </React.Fragment>
+        </li>
       );
     })}
-  </div>
+  </ol>
 );
 
-// ─── STEP 1: SERVICE SELECTOR (Multi-Select) ────────────────────────────────────
-const ServiceCards = ({ services, selectedIds = [], onToggle }) => {
+// ─── SERVICE PHOTO (with graceful fallback) ─────────────────────────────────
+const ServiceImage = ({ service, className = '', rounded = 'rounded-2xl' }) => {
+  const src = resolveServiceImage(service?.image);
+  const [status, setStatus] = useState(src ? 'loading' : 'error');
+  const theme = serviceTheme(service?.category);
+
+  useEffect(() => { setStatus(src ? 'loading' : 'error'); }, [src]);
+
+  return (
+    <div
+      className={`relative overflow-hidden ${rounded} ${className}`}
+      style={{ background: `linear-gradient(135deg, ${theme.from} 0%, ${theme.to} 100%)` }}
+    >
+      {status !== 'error' && (
+        <img
+          src={src}
+          alt={service?.name ? `${service.name} treatment` : 'Treatment'}
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setStatus('ok')}
+          onError={() => setStatus('error')}
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${status === 'ok' ? 'opacity-100' : 'opacity-0'}`}
+        />
+      )}
+      {status === 'loading' && <div className="absolute inset-0 animate-pulse bg-white/10" aria-hidden="true" />}
+      {status === 'error' && (
+        <div className="absolute inset-0 flex items-center justify-center text-3xl select-none" aria-hidden="true">
+          <span className="drop-shadow">{theme.emoji}</span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const peso = (n) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
+
+// ─── STEP 1: SERVICE SELECTOR (Multi-Select, photo cards) ───────────────────
+const ServiceCards = ({ services, selectedIds = [], onToggle, maxSelectable = LIMITS.maxServices }) => {
   const [activeCategory, setActiveCategory] = useState('All');
+  const [query, setQuery] = useState('');
 
-  const categories = ['All', ...Array.from(new Set(services.map((s) => s.category).filter(Boolean)))];
+  const categories = useMemo(
+    () => ['All', ...Array.from(new Set(services.map((s) => s.category).filter(Boolean)))],
+    [services]
+  );
 
-  const getCategoryIcon = (cat) => {
-    const c = String(cat).toLowerCase();
-    if (c.includes('massage')) return '💆';
-    if (c.includes('nail')) return '💅';
-    if (c.includes('wax') || c.includes('body')) return '🌿';
-    if (c.includes('facial')) return '✨';
-    return '✦';
-  };
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return services.filter((s) => {
+      if (activeCategory !== 'All' && s.category !== activeCategory) return false;
+      if (!q) return true;
+      return [s.name, s.category, s.description].some((f) => String(f || '').toLowerCase().includes(q));
+    });
+  }, [services, activeCategory, query]);
 
-  const filtered = services.filter((s) => activeCategory === 'All' || s.category === activeCategory);
+  const selected = selectedIds.map((id) => services.find((s) => s.id === id)).filter(Boolean);
+  const totalDuration = selected.reduce((sum, s) => sum + (Number(s.duration) || 0), 0);
+  const totalPrice = selected.reduce((sum, s) => sum + Number(s.price || 0), 0);
+  const visitTooLong = totalDuration > SALON_CLOSE_MIN - SALON_OPEN_MIN;
+  const atLimit = selectedIds.length >= maxSelectable;
 
-  const totalDuration = selectedIds.reduce((sum, id) => {
-    const svc = services.find((s) => s.id === id);
-    return sum + (svc?.duration || 0);
-  }, 0);
-  const totalPrice = selectedIds.reduce((sum, id) => {
-    const svc = services.find((s) => s.id === id);
-    return sum + Number(svc?.price || 0);
-  }, 0);
+  if (services.length === 0) {
+    return (
+      <div className="py-14 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50 space-y-2" role="status">
+        <Sparkles className="w-7 h-7 text-slate-300 mx-auto" />
+        <p className="text-sm font-bold text-slate-600">No treatments are open for booking right now</p>
+        <p className="text-xs text-slate-400">Please check back later or contact the front desk.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h3 className="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2" style={{ fontFamily: "'Playfair Display', serif" }}>
-            Choose Treatments for One Visit
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5">Pick one or more treatments — they stay together as a single visit with one schedule and one confirmation</p>
+      <div>
+        <h3 className="text-base sm:text-lg font-black text-slate-800" style={{ fontFamily: "'Playfair Display', serif" }}>
+          Choose Treatments for One Visit
+        </h3>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Pick one or more — they&apos;re booked together with one schedule and one confirmation.
+        </p>
+      </div>
+
+      {/* Search + category filters */}
+      <div className="space-y-2.5">
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search treatments (e.g. massage, pedicure)…"
+            aria-label="Search treatments"
+            className="w-full pl-10 pr-9 h-11 rounded-2xl text-sm text-slate-800 bg-slate-50 border border-slate-200 focus:border-[#bfa15f] focus:bg-white focus:ring-2 focus:ring-[#bfa15f]/20 outline-none transition"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        {/* Selected badge */}
-        {selectedIds.length > 0 && (
-          <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 min-w-[200px]">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-              <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{selectedIds.length} selected</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700">
-              <Clock className="w-3 h-3" /> {totalDuration} mins
-            </div>
-            <div className="flex items-center gap-1.5 text-[10px] font-black text-emerald-900">
-              <span>₱{totalPrice.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
-            </div>
+        {categories.length > 2 && (
+          <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar snap-x" role="tablist" aria-label="Treatment categories">
+            {categories.map((cat) => {
+              const isActive = activeCategory === cat;
+              const count = cat === 'All' ? services.length : services.filter((s) => s.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveCategory(cat)}
+                  className={`snap-start min-h-[36px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                    isActive
+                      ? 'bg-[#062c22] text-[#e8cc8a] shadow-sm ring-1 ring-[#bfa15f]/40'
+                      : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/80'
+                  }`}
+                >
+                  {cat !== 'All' && <span aria-hidden="true">{serviceTheme(cat).emoji}</span>}
+                  <span>{cat}</span>
+                  <span className={`text-[10px] font-black px-1.5 rounded-md ${isActive ? 'bg-white/15' : 'bg-slate-100 text-slate-500'}`}>{count}</span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
 
-
-      {/* Category Pills */}
-      {categories.length > 1 && (
-        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-          {categories.map((cat) => {
-            const isActive = activeCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setActiveCategory(cat)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
-                  isActive
-                    ? 'bg-[#062c22] text-[#e8cc8a] shadow-sm ring-1 ring-[#bfa15f]/40'
-                    : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/80'
-                }`}
-              >
-                <span>{getCategoryIcon(cat)}</span>
-                <span>{cat}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+      {/* Photo cards grid */}
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
         {filtered.map((s) => {
           const isSelected = selectedIds.includes(s.id);
-          const price = Number(s.price ?? 0);
-          const formattedPrice = `₱${price.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
-
+          const disabled = !isSelected && atLimit;
           return (
             <button
               key={s.id}
               type="button"
               onClick={() => onToggle(s.id)}
+              disabled={disabled}
               aria-pressed={isSelected}
-              className={`text-left rounded-2xl p-4 transition-all duration-200 cursor-pointer flex flex-col justify-between border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+              aria-label={`${s.name}, ${s.duration} minutes, ${peso(s.price)}${isSelected ? ', selected' : ''}`}
+              className={`group text-left rounded-2xl overflow-hidden flex flex-col border bg-white transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
                 isSelected
-                  ? 'border-[#bfa15f] text-white shadow-lg ring-1 ring-[#bfa15f]/50 scale-[1.01]'
-                  : 'border-slate-200/80 bg-white shadow-xs hover:border-[#bfa15f]/60 hover:shadow-md hover:scale-[1.005]'
+                  ? 'border-[#bfa15f] ring-2 ring-[#bfa15f]/60 shadow-lg shadow-emerald-950/10'
+                  : disabled
+                  ? 'border-slate-200/80 opacity-50 cursor-not-allowed'
+                  : 'border-slate-200/80 shadow-xs hover:shadow-md hover:-translate-y-0.5 hover:border-[#bfa15f]/60 cursor-pointer active:translate-y-0'
               }`}
-              style={{
-                background: isSelected
-                  ? 'linear-gradient(135deg, #062c22 0%, #0a3d30 100%)'
-                  : '#ffffff',
-              }}
             >
-              <div>
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      {/* Checkbox indicator */}
-                      <div
-                        className={`w-5 h-5 rounded-lg flex items-center justify-center flex-shrink-0 border-2 transition-all ${
-                          isSelected
-                            ? 'bg-[#bfa15f] border-[#bfa15f]'
-                            : 'border-slate-300 bg-white'
-                        }`}
-                      >
-                        {isSelected && <Check className="w-3 h-3 text-white stroke-[3]" />}
-                      </div>
-                      <p className={`font-black text-sm leading-snug ${isSelected ? 'text-white' : 'text-slate-800'}`}>
-                        {s.name}
-                      </p>
-                    </div>
-                    {s.category && (
-                      <span
-                        className={`inline-block text-[9px] mt-1 font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
-                          isSelected ? 'bg-white/15 text-[#e8cc8a]' : 'bg-amber-50 text-amber-900 border border-amber-200/50'
-                        }`}
-                      >
-                        {s.category}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-right flex-shrink-0">
-                    <p className={`font-black text-sm ${isSelected ? 'text-[#e8cc8a]' : 'text-emerald-900'}`}>
-                      {formattedPrice}
-                    </p>
-                    <span
-                      className={`inline-flex items-center gap-1 text-[10px] font-semibold mt-0.5 ${
-                        isSelected ? 'text-emerald-200/80' : 'text-slate-400'
-                      }`}
-                    >
-                      <Clock className="w-3 h-3" /> {s.duration} mins
-                    </span>
-                  </div>
-                </div>
-
-                {s.description && (
-                  <p
-                    className={`text-[11px] mt-2 leading-relaxed line-clamp-2 ${
-                      isSelected ? 'text-emerald-100/80' : 'text-slate-500'
-                    }`}
-                  >
-                    {s.description}
-                  </p>
+              <div className="relative">
+                <ServiceImage
+                  service={s}
+                  rounded="rounded-none"
+                  className="aspect-[16/10] w-full [&_img]:transition-transform [&_img]:duration-500 group-hover:[&_img]:scale-105"
+                />
+                <div className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0.05) 55%, transparent)' }} />
+                {s.category && (
+                  <span className="absolute top-2.5 left-2.5 text-[9px] font-black uppercase tracking-wider px-2 py-1 rounded-lg bg-white/90 text-emerald-950 backdrop-blur-sm shadow-sm">
+                    {s.category}
+                  </span>
                 )}
+                <span
+                  className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-full flex items-center justify-center border-2 transition-all shadow-sm ${
+                    isSelected ? 'bg-[#bfa15f] border-[#bfa15f] scale-110' : 'bg-white/80 border-white backdrop-blur-sm'
+                  }`}
+                  aria-hidden="true"
+                >
+                  {isSelected ? <Check className="w-4 h-4 text-[#041e16] stroke-[3]" /> : <Plus className="w-4 h-4 text-slate-500" />}
+                </span>
+                <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 text-[10px] font-bold text-white bg-black/40 backdrop-blur-sm px-2 py-0.5 rounded-md">
+                  <Clock className="w-3 h-3" /> {s.duration} mins
+                </span>
+              </div>
+
+              <div className={`p-3.5 flex-1 flex flex-col gap-1.5 transition-colors ${isSelected ? 'bg-emerald-50/50' : ''}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-black text-sm text-slate-800 leading-snug">{s.name}</p>
+                  <p className="font-black text-sm text-emerald-900 whitespace-nowrap tabular-nums">{peso(s.price)}</p>
+                </div>
+                {s.description && (
+                  <p className="text-[11px] text-slate-500 leading-relaxed line-clamp-2">{s.description}</p>
+                )}
+                <span className={`mt-auto pt-1 text-[11px] font-bold ${isSelected ? 'text-emerald-700' : 'text-[#8c7033]'}`}>
+                  {isSelected ? '✓ Added to your visit — tap to remove' : disabled ? `Limit of ${maxSelectable} treatments reached` : '+ Add to visit'}
+                </span>
               </div>
             </button>
           );
         })}
 
         {filtered.length === 0 && (
-          <div className="col-span-full text-center py-10 text-slate-400 text-xs bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-            No therapies found in this category.
+          <div className="col-span-full text-center py-10 text-slate-400 text-xs bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+            <p>No treatments match{query ? ` “${query}”` : ' this category'}.</p>
+            <button
+              type="button"
+              onClick={() => { setQuery(''); setActiveCategory('All'); }}
+              className="text-xs font-bold text-emerald-800 underline underline-offset-2 cursor-pointer"
+            >
+              Show all treatments
+            </button>
           </div>
         )}
       </div>
 
-      {/* Bottom summary bar when services selected */}
-      {selectedIds.length > 0 && (
-        <div className="rounded-2xl p-3 bg-emerald-950 border border-[#bfa15f]/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-center sm:text-left">
-          <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-bold text-white">
-            <span className="flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5 text-[#e8cc8a]" /> 1 visit · {selectedIds.length} treatment{selectedIds.length > 1 ? 's' : ''}</span>
-            <span className="flex items-center gap-1.5 text-emerald-100"><Clock className="w-3.5 h-3.5" /> {totalDuration} mins total</span>
-            <span className="text-[#e8cc8a]">₱{totalPrice.toLocaleString('en-PH', { minimumFractionDigits: 2 })} total</span>
+      {/* Selection summary */}
+      {selected.length > 0 && (
+        <div className="rounded-2xl p-3 sm:p-3.5 bg-[#062c22] border border-[#bfa15f]/30 space-y-2.5" aria-live="polite">
+          <div className="flex flex-wrap gap-1.5">
+            {selected.map((s) => (
+              <span key={s.id} className="inline-flex items-center gap-1.5 pl-1 pr-1 py-1 rounded-xl bg-white/10 text-white text-[11px] font-bold border border-white/10 max-w-full">
+                <ServiceImage service={s} rounded="rounded-lg" className="w-6 h-6 flex-shrink-0 text-xs" />
+                <span className="truncate">{s.name}</span>
+                <button
+                  type="button"
+                  onClick={() => onToggle(s.id)}
+                  aria-label={`Remove ${s.name}`}
+                  className="w-5 h-5 rounded-md flex items-center justify-center text-emerald-200 hover:text-white hover:bg-white/15 cursor-pointer flex-shrink-0"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
           </div>
-          <p className="text-[11px] text-emerald-200 font-semibold">One schedule · One confirmation →</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs font-bold">
+            <span className="flex items-center gap-1.5 text-emerald-100">
+              <Clock className="w-3.5 h-3.5" /> {totalDuration} mins total
+            </span>
+            <span className="text-[#e8cc8a] text-sm tabular-nums">{peso(totalPrice)}</span>
+          </div>
+          {visitTooLong && (
+            <p className="text-[11px] font-semibold text-amber-200 flex items-start gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
+              This visit is longer than our 12-hour day. Remove a treatment to see available times.
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -387,14 +473,15 @@ const DateTimePicker = ({ selectedDate, onDateSelect, selectedTime, onTimeSelect
     return (
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+          <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
             {icon} {title}
+            {countLabel && <span className="text-[11px] font-semibold text-slate-400">· {countLabel}</span>}
           </p>
           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${openCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-400 border-slate-200'}`}>
-            {openCount}/{groupSlots.length} open{countLabel ? ` • ${countLabel}` : ''}
+            {openCount > 0 ? `${openCount} open` : 'Full'}
           </span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" role="group" aria-label={title}>
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" role="group" aria-label={`${title} times`}>
           {groupSlots.map((slot) => {
             const isBooked = !availableSet.has(slot) || bookedSet.has(slot);
             const isSelected = selectedTime === slot;
@@ -406,12 +493,12 @@ const DateTimePicker = ({ selectedDate, onDateSelect, selectedTime, onTimeSelect
                 aria-pressed={isSelected}
                 aria-label={`${formatSlotLabel(slot)}${isBooked ? ' (fully booked)' : isSelected ? ' (selected)' : ''}`}
                 onClick={() => { if (!isBooked) onTimeSelect(slot); }}
-                className={`min-h-[44px] py-2.5 px-2 rounded-xl text-xs font-bold transition-all text-center flex items-center justify-center gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                className={`min-h-[44px] py-2 px-2 rounded-xl text-[13px] font-bold transition-all text-center flex items-center justify-center gap-1 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
                   isBooked
-                    ? 'bg-slate-100 text-slate-300 line-through cursor-not-allowed border border-slate-200/50'
+                    ? 'bg-slate-50 text-slate-300 line-through cursor-not-allowed border border-slate-100'
                     : isSelected
-                    ? 'bg-[#062c22] text-[#e8cc8a] shadow-md ring-2 ring-[#bfa15f]/60 cursor-pointer scale-[1.02]'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:border-[#bfa15f] hover:bg-amber-50/30 active:scale-[0.98] shadow-xs cursor-pointer'
+                    ? 'bg-[#062c22] text-[#e8cc8a] border border-[#062c22] shadow-md shadow-emerald-950/20 cursor-pointer'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:border-[#bfa15f] hover:text-emerald-950 active:scale-[0.98] cursor-pointer'
                 }`}
               >
                 {isSelected && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
@@ -424,100 +511,106 @@ const DateTimePicker = ({ selectedDate, onDateSelect, selectedTime, onTimeSelect
     );
   };
 
+  const monthLabel = (() => {
+    const first = days[0];
+    const last = days[days.length - 1];
+    const f = first.toLocaleDateString('en-US', { month: 'long' });
+    const l = last.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return f === last.toLocaleDateString('en-US', { month: 'long' }) ? l : `${f} – ${l}`;
+  })();
+
   return (
     <div className="space-y-5">
-      <div>
-        <h3 className="text-base sm:text-lg font-black text-slate-800" style={{ fontFamily: "'Playfair Display', serif" }}>
-          Select Date &amp; Appointment Time
-        </h3>
-        <p className="text-xs text-slate-500 mt-0.5">Salon Hours: 9:00 AM – 9:00 PM Daily • Slots every 30 mins</p>
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1">
+        <div>
+          <h3 className="text-base sm:text-lg font-black text-slate-800" style={{ fontFamily: "'Playfair Display', serif" }}>
+            Select Date &amp; Time
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">Open daily 9:00 AM – 9:00 PM · times shown in PH time</p>
+        </div>
+        <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+          <UserCheck className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" />
+          A certified specialist is matched to you after booking.
+        </p>
       </div>
 
-      {/* Concierge Matching Notice */}
-      <div className="p-3.5 rounded-2xl flex items-start gap-3 bg-emerald-50/60 border border-emerald-200/70">
-        <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 text-[#e8cc8a] bg-[#062c22]">
-          <UserCheck className="w-4 h-4" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-black text-emerald-950">Concierge Specialist Matching</p>
-          <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
-            Our front desk assigns an experienced, certified specialist tailored to your chosen treatment window upon booking verification.
-          </p>
-        </div>
-      </div>
-
-      {/* Date chips */}
-      <div>
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">1. Choose Date</p>
-          <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full whitespace-nowrap">Next 14 Days Available</span>
-        </div>
-        <div className="flex gap-2 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory" role="group" aria-label="Available dates">
-          {days.map((d) => {
-            const key = dayKey(d);
-            const isSelected = selectedDate === key;
-            const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
-            const dayNum = d.getDate();
-            const month = d.toLocaleDateString('en-US', { month: 'short' });
-
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onDateSelect(key)}
-                aria-pressed={isSelected}
-                aria-label={`${weekday} ${month} ${dayNum}${isSelected ? ' (selected)' : ''}`}
-                className={`snap-start flex-shrink-0 w-16 sm:w-[4.5rem] min-h-[76px] py-3 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all duration-200 cursor-pointer border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
-                  isSelected
-                    ? 'border-[#bfa15f] text-white shadow-md shadow-emerald-950/20 ring-2 ring-[#bfa15f]/60 scale-[1.05]'
-                    : 'border-slate-200/80 bg-white hover:bg-amber-50/40 text-slate-700 hover:border-[#bfa15f]/60 hover:scale-[1.04] hover:shadow-md active:scale-[0.97]'
-                }`}
-                style={{
-                  background: isSelected
-                    ? 'linear-gradient(135deg, #062c22 0%, #0a3d30 100%)'
-                    : undefined,
-                }}
-              >
-                <span className={`text-[10px] font-bold uppercase ${isSelected ? 'text-emerald-200' : 'text-slate-400'}`}>
-                  {weekday}
-                </span>
-                <span className={`text-lg font-black leading-tight ${isSelected ? 'text-[#e8cc8a]' : 'text-slate-800'}`}>
-                  {dayNum}
-                </span>
-                <span className={`text-[10px] font-semibold ${isSelected ? 'text-emerald-200' : 'text-slate-400'}`}>
-                  {month}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {!selectedDate && (
-          <p className="mt-2 text-[11px] text-slate-400 flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 flex-shrink-0" /> Tap a date above to load real-time availability.
-          </p>
-        )}
-      </div>
-
-      {/* Time slots */}
-      {selectedDate ? (
-        <div className="space-y-4 pt-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">2. Choose Available Time Slot</p>
-            {selectedDateLabel && (
-              <span className="text-[11px] font-bold text-emerald-900 bg-emerald-50 border border-emerald-200/70 px-2.5 py-1 rounded-full">
-                {selectedDateLabel}{selectedTime ? ` • ${formatSlotLabel(selectedTime)}` : ''}
-              </span>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] gap-5 lg:gap-7 items-start">
+        {/* ── Date column ── */}
+        <section aria-labelledby="dt-date-label" className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3.5 sm:p-4 lg:sticky lg:top-0">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <p id="dt-date-label" className="text-[11px] font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+              <span className="w-5 h-5 rounded-full bg-[#062c22] text-[#e8cc8a] text-[10px] flex items-center justify-center">1</span>
+              Choose a date
+            </p>
+            <span className="text-[10px] font-bold text-slate-400">{monthLabel}</span>
+          </div>
+          {/* Mobile: one swipeable row · Desktop: a two-week calendar grid */}
+          <div
+            className="flex lg:grid lg:grid-cols-7 gap-2 lg:gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 no-scrollbar snap-x snap-mandatory"
+            role="group"
+            aria-label="Available dates"
+          >
+            {days.map((d) => {
+              const key = dayKey(d);
+              const isSelected = selectedDate === key;
+              const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
+              const dayNum = d.getDate();
+              const month = d.toLocaleDateString('en-US', { month: 'short' });
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onDateSelect(key)}
+                  aria-pressed={isSelected}
+                  aria-label={`${weekday} ${month} ${dayNum}${isSelected ? ' (selected)' : ''}`}
+                  className={`snap-start flex-shrink-0 w-[3.75rem] lg:w-auto min-h-[64px] lg:min-h-[58px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all duration-200 cursor-pointer border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                    isSelected
+                      ? 'border-[#062c22] bg-[#062c22] text-white shadow-md shadow-emerald-950/20'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-[#bfa15f] hover:-translate-y-0.5 active:translate-y-0'
+                  }`}
+                >
+                  <span className={`text-[9px] font-bold uppercase ${isSelected ? 'text-emerald-200' : 'text-slate-400'}`}>{weekday}</span>
+                  <span className={`text-base font-black leading-none ${isSelected ? 'text-[#e8cc8a]' : 'text-slate-800'}`}>{dayNum}</span>
+                  <span className={`text-[9px] font-semibold lg:hidden ${isSelected ? 'text-emerald-200' : 'text-slate-400'}`}>{month}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 pt-3 border-t border-slate-200/80 text-[11px]" aria-live="polite">
+            {selectedDate ? (
+              <p className="font-bold text-emerald-900 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 flex-shrink-0" />
+                {selectedDateLabel}{selectedTime ? ` · ${formatSlotLabel(selectedTime)}` : ''}
+              </p>
+            ) : (
+              <p className="text-slate-400 flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5 flex-shrink-0" /> Bookings open for the next 14 days.
+              </p>
             )}
           </div>
+        </section>
 
-          {loadingSlots ? (
-            <div className="py-8 text-center" role="status" aria-live="polite">
-              <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
+        {/* ── Time column ── */}
+        <section aria-labelledby="dt-time-label" className="min-w-0 space-y-4">
+          <p id="dt-time-label" className="text-[11px] font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+            <span className={`w-5 h-5 rounded-full text-[10px] flex items-center justify-center ${selectedDate ? 'bg-[#062c22] text-[#e8cc8a]' : 'bg-slate-200 text-slate-500'}`}>2</span>
+            Choose a time
+          </p>
+
+          {!selectedDate ? (
+            <div className="py-12 px-6 rounded-2xl text-center border border-dashed border-slate-200 bg-white" role="status">
+              <Calendar className="w-7 h-7 text-slate-300 mx-auto mb-2" />
+              <p className="text-sm font-bold text-slate-600">Pick a date first</p>
+              <p className="text-xs text-slate-400 mt-1">Real-time availability will appear here.</p>
+            </div>
+          ) : loadingSlots ? (
+            <div role="status" aria-live="polite" className="space-y-3">
+              <p className="flex items-center gap-2 text-xs text-slate-500">
                 <span className="w-4 h-4 border-2 border-emerald-200 border-t-emerald-700 rounded-full animate-spin" />
-                Checking real-time slot availability…
-              </div>
-              <div className="mt-3 grid grid-cols-3 sm:grid-cols-4 gap-2" aria-hidden="true">
-                {Array.from({ length: 8 }).map((_, i) => (
+                Checking real-time availability…
+              </p>
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" aria-hidden="true">
+                {Array.from({ length: 12 }).map((_, i) => (
                   <div key={i} className="h-11 rounded-xl bg-slate-100 animate-pulse" />
                 ))}
               </div>
@@ -539,34 +632,26 @@ const DateTimePicker = ({ selectedDate, onDateSelect, selectedTime, onTimeSelect
               )}
             </div>
           ) : allSlots.length === 0 ? (
-            <div className="py-6 px-4 rounded-2xl text-center bg-slate-50 border border-dashed border-slate-200 space-y-1.5" role="status">
+            <div className="py-8 px-4 rounded-2xl text-center bg-slate-50 border border-dashed border-slate-200 space-y-1.5" role="status">
               <CalendarX className="w-6 h-6 text-slate-300 mx-auto" />
               <p className="text-xs font-bold text-slate-600">No slots available for this date</p>
               <p className="text-[11px] text-slate-400">The salon may be fully booked or closed. Please select another day.</p>
             </div>
           ) : availableList.length === 0 ? (
-            <div className="py-6 px-4 rounded-2xl text-center bg-amber-50/60 border border-dashed border-amber-300 space-y-1.5" role="status">
+            <div className="py-8 px-4 rounded-2xl text-center bg-amber-50/60 border border-dashed border-amber-300 space-y-1.5" role="status">
               <Clock className="w-6 h-6 text-amber-500 mx-auto" />
               <p className="text-xs font-bold text-amber-900">Fully booked for {selectedDateLabel}</p>
-              <p className="text-[11px] text-amber-700">All {allSlots.length} slots are taken. Please try another day or an adjacent time.</p>
+              <p className="text-[11px] text-amber-700">All {allSlots.length} slots are taken. Please try another day.</p>
             </div>
           ) : (
             <div className="space-y-5" aria-live="polite">
-              <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200/60 rounded-xl px-3 py-2 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" /> {availableList.length} of {allSlots.length} slots open — all times shown in PH time.
-              </p>
-              {renderSlotGroup('Morning Calm (9:00 AM – 12:00 PM)', <Clock className="w-3.5 h-3.5 text-amber-500" />, morningSlots)}
-              {renderSlotGroup('Afternoon Refresh (12:00 PM – 5:00 PM)', <Star className="w-3.5 h-3.5 text-emerald-600" />, afternoonSlots)}
-              {renderSlotGroup('Evening Glow (5:00 PM – 9:00 PM)', <Heart className="w-3.5 h-3.5 text-indigo-500" />, eveningSlots)}
-              {selectedTime && (
-                <p className="text-[11px] font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
-                  <CheckCircle className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" /> Selected: {selectedDateLabel} at {formatSlotLabel(selectedTime)} — tap Next Step to continue.
-                </p>
-              )}
+              {renderSlotGroup('Morning', <Clock className="w-3.5 h-3.5 text-amber-500" />, morningSlots, '9 AM – 12 PM')}
+              {renderSlotGroup('Afternoon', <Star className="w-3.5 h-3.5 text-emerald-600" />, afternoonSlots, '12 – 5 PM')}
+              {renderSlotGroup('Evening', <Heart className="w-3.5 h-3.5 text-indigo-500" />, eveningSlots, '5 – 9 PM')}
             </div>
           )}
-        </div>
-      ) : null}
+        </section>
+      </div>
     </div>
   );
 };
@@ -659,7 +744,17 @@ const ReviewStep = ({
   onServiceTypeChange,
   paymentMethod,
   onPaymentMethodChange,
+  errors = {},
+  onBlurField = () => {},
 }) => {
+  const fieldCls = (key, base) => `${base} ${errors[key]
+    ? 'border-red-400 bg-red-50/40 focus:border-red-500 focus:ring-2 focus:ring-red-200'
+    : 'border-slate-200 bg-slate-50 focus:border-[#bfa15f] focus:ring-2 focus:ring-[#bfa15f]/20'} focus:bg-white focus:outline-none transition shadow-xs`;
+  const fieldError = (id) => (errors[id] ? (
+    <p id={`bk-${id}-err`} className="mt-1 text-[11px] font-semibold text-red-600 flex items-start gap-1" role="alert">
+      <AlertCircle className="w-3 h-3 flex-shrink-0 mt-0.5" /> {errors[id]}
+    </p>
+  ) : null);
   const [h, m] = (time || '12:00').split(':');
   const hour = parseInt(h, 10);
   const timeLabel = `${hour > 12 ? hour - 12 : hour === 0 ? 12 : hour}:${m} ${hour >= 12 ? 'PM' : 'AM'}`;
@@ -714,6 +809,7 @@ const ReviewStep = ({
               <button
                 type="button"
                 onClick={() => onServiceTypeChange('walk_in')}
+                aria-pressed={serviceType === 'walk_in'}
                 className={`p-3.5 rounded-xl text-left transition-all relative border cursor-pointer flex flex-col justify-between ${
                   serviceType === 'walk_in'
                     ? 'border-[#bfa15f] bg-amber-50/30 shadow-xs ring-1 ring-[#bfa15f]'
@@ -741,6 +837,7 @@ const ReviewStep = ({
               <button
                 type="button"
                 onClick={() => onServiceTypeChange('home_service')}
+                aria-pressed={serviceType === 'home_service'}
                 className={`p-3.5 rounded-xl text-left transition-all relative border cursor-pointer flex flex-col justify-between ${
                   serviceType === 'home_service'
                     ? 'border-[#bfa15f] bg-amber-50/30 shadow-xs ring-1 ring-[#bfa15f]'
@@ -786,37 +883,54 @@ const ReviewStep = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label htmlFor="bk-name" className="block text-[11px] font-bold text-slate-600 mb-1">
                   Full Name <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
-                  <User className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <User className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    id="bk-name"
                     type="text"
+                    autoComplete="name"
+                    maxLength={LIMITS.name}
                     value={clientName}
                     onChange={(e) => onClientNameChange(e.target.value)}
+                    onBlur={() => onBlurField('name')}
+                    aria-invalid={!!errors.name}
+                    aria-describedby={errors.name ? 'bk-name-err' : undefined}
                     placeholder="e.g. Maria Santos"
-                    className="w-full pl-8 pr-3 py-2 rounded-xl text-xs text-slate-800 bg-slate-50 border border-slate-200 focus:border-[#bfa15f] focus:bg-white focus:outline-none transition shadow-xs"
+                    className={fieldCls('name', 'w-full pl-8 pr-3 h-11 rounded-xl text-sm sm:text-xs text-slate-800 border')}
                   />
                 </div>
+                {fieldError('name')}
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label htmlFor="bk-phone" className="block text-[11px] font-bold text-slate-600 mb-1">
                   Mobile Number <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <div className="absolute left-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] font-bold text-slate-500 pointer-events-none">
-                    <span>🇵🇭</span>
+                    <span aria-hidden="true">🇵🇭</span>
                   </div>
                   <input
+                    id="bk-phone"
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={clientPhone}
-                    onChange={(e) => onClientPhoneChange(e.target.value)}
+                    onChange={(e) => onClientPhoneChange(formatPhPhoneInput(e.target.value))}
+                    onBlur={() => onBlurField('phone')}
+                    aria-invalid={!!errors.phone}
+                    aria-describedby={errors.phone ? 'bk-phone-err' : undefined}
                     placeholder="0917 123 4567"
-                    className="w-full pl-9 pr-3 py-2 rounded-xl text-xs text-slate-800 bg-slate-50 border border-slate-200 focus:border-[#bfa15f] focus:bg-white focus:outline-none transition shadow-xs font-medium"
+                    className={fieldCls('phone', 'w-full pl-9 pr-9 h-11 rounded-xl text-sm sm:text-xs text-slate-800 border font-medium tabular-nums')}
                   />
+                  {normalizePhPhone(clientPhone) && (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 absolute right-3 top-1/2 -translate-y-1/2" aria-label="Valid number" />
+                  )}
                 </div>
+                {fieldError('phone')}
               </div>
             </div>
 
@@ -831,7 +945,7 @@ const ReviewStep = ({
                   value={clientEmail}
                   readOnly
                   disabled
-                  className="w-full pl-8 pr-3 py-2 rounded-xl text-xs text-slate-500 bg-slate-100 border border-slate-200/80 cursor-not-allowed"
+                  className="w-full pl-8 pr-3 h-11 rounded-xl text-sm sm:text-xs text-slate-500 bg-slate-100 border border-slate-200/80 cursor-not-allowed truncate"
                 />
               </div>
             </div>
@@ -869,7 +983,7 @@ const ReviewStep = ({
             )}
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              <label htmlFor="bk-address" className="block text-[11px] font-bold text-slate-600 mb-1">
                 {serviceType === 'home_service' ? (
                   <>Complete Home / Residence Address <span className="text-red-500">*</span></>
                 ) : (
@@ -877,12 +991,19 @@ const ReviewStep = ({
                 )}
               </label>
               <textarea
+                id="bk-address"
+                autoComplete="street-address"
+                maxLength={LIMITS.address}
                 value={clientAddress}
                 onChange={(e) => onClientAddressChange(e.target.value)}
+                onBlur={() => onBlurField('address')}
+                aria-invalid={!!errors.address}
+                aria-describedby={errors.address ? 'bk-address-err' : undefined}
                 placeholder={serviceType === 'home_service' ? 'e.g. Unit 402, Tower 1, Greenwoods Village, Brgy. San Antonio, Pasig City' : 'e.g. Unit 402, Greenwoods Exec. Homes, Brgy. San Antonio, Pasig City'}
                 rows={2}
-                className={`w-full px-3 py-2 rounded-xl text-xs text-slate-800 border focus:bg-white focus:outline-none transition leading-relaxed resize-none shadow-xs ${serviceType === 'home_service' && !clientAddress.trim() ? 'bg-amber-50/30 border-amber-300 focus:border-teal-600' : 'bg-slate-50 border-slate-200 focus:border-[#bfa15f]'}`}
+                className={fieldCls('address', 'w-full px-3 py-2.5 rounded-xl text-sm sm:text-xs text-slate-800 border leading-relaxed resize-none')}
               />
+              {fieldError('address')}
               {serviceType === 'home_service' && (
                 <p className="text-[10px] text-teal-800 mt-1 flex items-center gap-1 font-semibold">
                   <CheckCircle2 className="w-3 h-3 text-teal-600" /> Specialist arrives 15 mins early with sanitised massage linens, oils &amp; equipment.
@@ -917,6 +1038,7 @@ const ReviewStep = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onPaymentMethodChange(opt.id)}
+                    aria-pressed={isSelected}
                     className={`p-3 rounded-xl text-left transition-all relative border cursor-pointer flex flex-col justify-between ${
                       isSelected
                         ? 'border-[#bfa15f] bg-amber-50/25 shadow-xs ring-1 ring-[#bfa15f]'
@@ -954,21 +1076,32 @@ const ReviewStep = ({
 
           {/* Treatment Preferences */}
           <div className="rounded-2xl p-4 sm:p-5 space-y-2 bg-white border border-slate-200/80 shadow-xs">
-            <label className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-              Treatment Preferences & Special Requests (Optional)
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="bk-notes" className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Special Requests <span className="normal-case font-semibold text-slate-400">(optional)</span>
+              </label>
+              <span className={`text-[10px] font-bold tabular-nums ${notes.length > LIMITS.notes * 0.9 ? 'text-amber-700' : 'text-slate-400'}`}>
+                {notes.length}/{LIMITS.notes}
+              </span>
+            </div>
             <textarea
+              id="bk-notes"
+              maxLength={LIMITS.notes}
               value={notes}
               onChange={(e) => onNotesChange(e.target.value)}
+              onBlur={() => onBlurField('notes')}
+              aria-invalid={!!errors.notes}
+              aria-describedby={errors.notes ? 'bk-notes-err' : undefined}
               placeholder="e.g. Desired pressure (light/medium/firm), focus on neck/shoulders, preferred scent (lavender/eucalyptus)..."
-              rows={2}
-              className="w-full px-3.5 py-2 rounded-xl text-xs text-slate-700 bg-slate-50 border border-slate-200 outline-none resize-none leading-relaxed focus:border-[#bfa15f] focus:bg-white transition shadow-xs"
+              rows={3}
+              className={fieldCls('notes', 'w-full px-3.5 py-2.5 rounded-xl text-sm sm:text-xs text-slate-700 border resize-none leading-relaxed')}
             />
+            {fieldError('notes')}
           </div>
         </div>
 
         {/* Right Column: Order Summary (5 cols, sticky) */}
-        <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-[72px]">
+        <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-0">
           <div
             className="rounded-3xl p-5 space-y-4 text-white shadow-xl"
             style={{
@@ -986,14 +1119,18 @@ const ReviewStep = ({
             </div>
 
             <div>
-              {services.map((svc, idx) => (
-                <div key={svc.id} className="mb-3 pb-3 last:mb-0 last:pb-0 border-b border-white/10">
-                  <p className="text-white font-black text-lg leading-snug" style={{ fontFamily: "'Playfair Display', serif" }}>
-                    {svc.name}
-                  </p>
-                  <p className="text-emerald-200/80 text-xs mt-0.5 flex items-center gap-1.5">
-                    <Clock className="w-3 h-3" /> {svc.duration} mins &bull; ₱{Number(svc.price || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-                  </p>
+              {services.map((svc) => (
+                <div key={svc.id} className="mb-3 pb-3 last:mb-0 last:pb-0 border-b border-white/10 flex items-center gap-3">
+                  <ServiceImage service={svc} rounded="rounded-xl" className="w-12 h-12 sm:w-14 sm:h-14 flex-shrink-0 ring-1 ring-white/15 text-xl" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-white font-black text-base leading-snug truncate" style={{ fontFamily: "'Playfair Display', serif" }}>
+                      {svc.name}
+                    </p>
+                    <p className="text-emerald-200/80 text-xs mt-0.5 flex items-center gap-1.5">
+                      <Clock className="w-3 h-3" /> {svc.duration} mins
+                    </p>
+                  </div>
+                  <span className="text-[#e8cc8a] text-xs font-bold tabular-nums whitespace-nowrap">{peso(svc.price)}</span>
                 </div>
               ))}
             </div>
@@ -1139,14 +1276,17 @@ const ConfirmationStep = ({ booking, onDone, onPayOnline }) => {
 
         <div className="min-w-0">
           {services.map((svc, idx) => (
-            <div key={svc.id || idx} className="mb-2 pb-2 border-b border-slate-100 last:border-0 last:pb-0">
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-sm font-black text-slate-800 break-words min-w-0 flex-1">{svc.name}</p>
-                <span className="text-xs font-black text-emerald-900 whitespace-nowrap tabular-nums flex-shrink-0 text-right">₱{Number(svc.price || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
+            <div key={svc.id || idx} className="mb-2 pb-2 border-b border-slate-100 last:border-0 last:pb-0 flex items-center gap-3">
+              <ServiceImage service={svc} rounded="rounded-xl" className="w-11 h-11 flex-shrink-0 text-lg" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-sm font-black text-slate-800 break-words min-w-0 flex-1">{svc.name}</p>
+                  <span className="text-xs font-black text-emerald-900 whitespace-nowrap tabular-nums flex-shrink-0 text-right">{peso(svc.price)}</span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5 tabular-nums">
+                  <Clock className="w-3 h-3 flex-shrink-0" /> {svc.duration || booking?.service_duration} mins
+                </p>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5 tabular-nums">
-                <Clock className="w-3 h-3 flex-shrink-0" /> {svc.duration || booking?.service_duration} mins
-              </p>
             </div>
           ))}
           <p className="text-xs text-slate-500 mt-0.5 break-words tabular-nums">{booking?.datetime}</p>
@@ -1589,6 +1729,13 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
   const [submitting, setSubmitting] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState(null);
   const [error, setError] = useState('');
+  const [touched, setTouched] = useState({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [serverErrors, setServerErrors] = useState({});
+  const bodyRef = useRef(null);
+  // Remembers a time chosen before slots loaded (e.g. restored from the cart draft)
+  // so the slot refresh can keep it when it's still open instead of wiping it.
+  const preferredTimeRef = useRef('');
 
   // Pre-fill selected services from cart items
   useEffect(() => {
@@ -1611,7 +1758,10 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
     if (initialDraft?.form) {
       const f = initialDraft.form;
       if (f.date) setSelectedDate((prev) => prev || f.date);
-      if (f.time) setSelectedTime((prev) => prev || f.time);
+      if (f.time) {
+        preferredTimeRef.current = String(f.time).slice(0, 5);
+        setSelectedTime((prev) => prev || preferredTimeRef.current);
+      }
       if (f.notes) setNotes((prev) => prev || f.notes);
       if (f.name) setClientName((prev) => prev || f.name);
       if (f.phone) setClientPhone((prev) => prev || f.phone);
@@ -1667,7 +1817,6 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
     const fetchSlots = async () => {
       setLoadingSlots(true);
       setSlotsError('');
-      setSelectedTime('');
       try {
         const params = { date: selectedDate, service_id: primaryServiceId };
         if (Number.isFinite(totalDuration) && totalDuration >= 15) {
@@ -1676,14 +1825,18 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
         const r = await API.get('/booking/available-slots', { params });
         if (cancelled) return;
         const payload = r?.data ?? {};
+        const available = Array.isArray(payload.available_slots) ? payload.available_slots : [];
         setSlots({
           all_slots: Array.isArray(payload.all_slots) ? payload.all_slots : [],
           booked_slots: Array.isArray(payload.booked_slots) ? payload.booked_slots : [],
-          available_slots: Array.isArray(payload.available_slots) ? payload.available_slots : [],
+          available_slots: available,
         });
-        if (!Array.isArray(payload.all_slots) || payload.all_slots.length === 0) {
-          setSlotsError('');
-        }
+        // Keep the client's pick if it is still open; otherwise clear it.
+        setSelectedTime((prev) => {
+          const want = prev || preferredTimeRef.current;
+          preferredTimeRef.current = '';
+          return want && available.includes(want) ? want : '';
+        });
       } catch (err) {
         if (cancelled) return;
         const status = err?.response?.status;
@@ -1692,6 +1845,7 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
           ? Object.values(err.response.data.errors).flat().join(' ')
           : '';
         setSlots({ all_slots: [], booked_slots: [], available_slots: [] });
+        setSelectedTime('');
         setSlotsError(
           serverMsg && status !== 500
             ? `${serverMsg}${fieldMsg ? ` ${fieldMsg}` : ''}`
@@ -1705,52 +1859,91 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
     return () => { cancelled = true; };
   }, [selectedDate, primaryServiceId, totalDuration, slotsFetchKey]);
 
-  const canNext = () => {
-    if (step === 0) return selectedServices.length > 0;
-    if (step === 1) return !!selectedDate && !!selectedTime;
-    if (step === 2) {
-      const hasContact = !!clientName.trim() && !!clientPhone.trim();
-      if (!hasContact) return false;
-      if (serviceType === 'home_service' && (!clientAddress.trim() || clientAddress.trim().length < 8)) return false;
-      return true;
+  // ── Validation ────────────────────────────────────────────────────────────
+  const detailErrors = useMemo(
+    () => validateDetails({ name: clientName, phone: clientPhone, address: clientAddress, notes, serviceType }),
+    [clientName, clientPhone, clientAddress, notes, serviceType]
+  );
+  // Show a field's error once it was touched (or after a submit attempt);
+  // server-side errors always show until the field is edited again.
+  const shownErrors = useMemo(() => {
+    const out = {};
+    Object.entries(detailErrors).forEach(([k, v]) => {
+      if (touched[k] || submitAttempted) out[k] = v;
+    });
+    return { ...out, ...serverErrors };
+  }, [detailErrors, touched, submitAttempted, serverErrors]);
+
+  const editField = (key, setter) => (value) => {
+    setter(value);
+    setError('');
+    if (serverErrors[key]) {
+      setServerErrors((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
     }
-    return false;
+  };
+  const markTouched = (key) => setTouched((t) => (t[key] ? t : { ...t, [key]: true }));
+
+  const visitTooLong = totalDuration > SALON_CLOSE_MIN - SALON_OPEN_MIN;
+  const scheduleError = validateSchedule({ date: selectedDate, time: selectedTime, totalDuration });
+
+  const canNext = () => {
+    if (step === 0) return selectedServices.length > 0 && !visitTooLong;
+    if (step === 1) return !scheduleError && !loadingSlots;
+    return step === 2;
   };
 
-  const handleBack = () => { setError(''); setStep((s) => Math.max(0, s - 1)); };
+  // Scroll the step body back to the top on every step change (mobile UX)
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step]);
+
+  const goToStep = (target) => {
+    if (submitting || step === 3 || target >= step) return;
+    setError('');
+    setStep(target);
+  };
+  const handleBack = () => goToStep(Math.max(0, step - 1));
+
+  const focusFirstInvalid = (errs) => {
+    const order = ['name', 'phone', 'address', 'notes'];
+    const first = order.find((k) => errs[k]);
+    if (!first) return;
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`bk-${first}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus({ preventScroll: true });
+    });
+  };
 
   const handleSubmit = async () => {
-    if (!clientName.trim()) { setError('Please provide your full name.'); return; }
-    if (clientName.trim().length < 2) { setError('Full name must be at least 2 characters.'); return; }
-    if (!clientPhone.trim()) { setError('Please provide your mobile number.'); return; }
-    const digits = clientPhone.replace(/\D/g, '');
-    const localDigits = digits.startsWith('63') ? digits.slice(2) : digits.startsWith('0') ? digits.slice(1) : digits;
-    if (!/^9\d{9}$/.test(localDigits)) { setError('Please enter a valid PH mobile number (e.g. 0917 123 4567).'); return; }
-    if (serviceType === 'home_service') {
-      if (!clientAddress.trim()) { setError('Please provide your complete destination address for Home Service.'); return; }
-      if (clientAddress.trim().length < 8) { setError('Home service destination address is too short. Please include unit/street/barangay/city.'); return; }
+    if (submitting) return;
+    setSubmitAttempted(true);
+    setError('');
+
+    if (selectedServices.length === 0) { setError('Please select at least one treatment.'); setStep(0); return; }
+    if (scheduleError) { setError(scheduleError); setStep(1); return; }
+    if (Object.keys(detailErrors).length > 0) {
+      setError('Please fix the highlighted fields before confirming.');
+      focusFirstInvalid(detailErrors);
+      return;
     }
     if (!['cash', 'gcash', 'maya', 'qrph', 'online'].includes(paymentMethod)) { setError('Please choose a valid payment method.'); return; }
-    if (selectedServices.length === 0) { setError('Please select at least one treatment.'); return; }
-    if (!selectedDate || !selectedTime) { setError('Please select a date and time slot.'); return; }
-    const picked = new Date(`${selectedDate}T${selectedTime}:00`);
-    if (Number.isNaN(picked.getTime())) { setError('Invalid date or time selected. Please pick again.'); return; }
-    if (picked <= new Date()) { setError('That slot is already in the past. Please choose a future time.'); return; }
-    if (clientAddress && clientAddress.length > 500) { setError('Address is too long (max 500 characters).'); return; }
-    if (notes && notes.length > 2000) { setError('Notes are too long (max 2000 characters).'); return; }
 
     setSubmitting(true);
-    setError('');
+    setServerErrors({});
     try {
-      const datetime = `${selectedDate}T${selectedTime}:00`;
       const res = await API.post('/booking/store', {
-        service_ids: selectedServices.map(s => s.id),
+        service_ids: selectedServices.map((s) => s.id),
         primary_service_id: selectedServices[0].id,
-        datetime,
+        datetime: `${selectedDate}T${selectedTime}:00`,
         total_duration: totalDuration,
-        notes,
-        client_name: clientName.trim(),
-        client_phone: clientPhone.trim(),
+        notes: notes.trim(),
+        client_name: clientName.trim().replace(/\s+/g, ' '),
+        client_phone: normalizePhPhone(clientPhone),
         client_address: clientAddress.trim(),
         service_type: serviceType,
         payment_method: paymentMethod,
@@ -1759,12 +1952,36 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
       try {
         localStorage.removeItem('cb_pending_booking_v1');
         localStorage.removeItem('cb_cart_v1');
-      } catch {}
+      } catch { /* storage unavailable */ }
       setStep(3);
       onSuccess();
     } catch (err) {
-      const msg = err.response?.data?.message || 'Booking failed. Please check availability and try again.';
-      setError(msg);
+      const status = err?.response?.status;
+      const body = err?.response?.data || {};
+      const errs = body.errors || {};
+      const fieldErrs = mapServerErrors(errs);
+
+      if (status === 429) {
+        setError(body.message || 'You are booking too quickly. Please wait a moment and try again.');
+      } else if (!err?.response) {
+        setError('No connection to the booking server. Check your internet and try again — nothing was booked.');
+      } else if (errs.datetime) {
+        // Slot was taken (or became invalid) while the client was filling in details:
+        // send them back to pick a fresh time and refresh availability.
+        setSelectedTime('');
+        setSlotsFetchKey((k) => k + 1);
+        setStep(1);
+        setError(body.message || 'That time slot is no longer available. Please choose another time.');
+      } else if (errs.service_ids || errs['service_ids.0']) {
+        setStep(0);
+        setError(body.message || 'One of your treatments is no longer available. Please review your selection.');
+      } else if (Object.keys(fieldErrs).length > 0) {
+        setServerErrors(fieldErrs);
+        setError(body.message || 'Please fix the highlighted fields.');
+        focusFirstInvalid(fieldErrs);
+      } else {
+        setError(body.message || 'Booking failed. Please check availability and try again.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1772,16 +1989,20 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
 
   const stepHint = () => {
     if (step === 0 && selectedServices.length === 0) return 'Select at least one treatment to continue.';
+    if (step === 0 && visitTooLong) return 'This visit is too long for one day — remove a treatment.';
     if (step === 1 && !selectedDate) return 'Choose a date to view real-time availability.';
-    if (step === 1 && selectedDate && !selectedTime) return loadingSlots ? 'Loading slots…' : 'Pick an open time slot to continue.';
-    if (step === 2 && (!clientName.trim() || !clientPhone.trim())) return 'Full name and mobile number are required.';
+    if (step === 1 && !selectedTime) return loadingSlots ? 'Loading slots…' : 'Pick an open time slot to continue.';
+    if (step === 2 && Object.keys(detailErrors).length > 0) return 'Fill in your name and a valid PH mobile number to confirm.';
     return '';
   };
 
   const validatedNext = () => {
     setError('');
-    if (step === 0 && selectedServices.length === 0) { setError('Please select at least one treatment before continuing.'); return; }
-    if (step === 1 && (!selectedDate || !selectedTime)) { setError('Please choose both a date and an available time slot.'); return; }
+    if (step === 0) {
+      if (selectedServices.length === 0) { setError('Please select at least one treatment before continuing.'); return; }
+      if (visitTooLong) { setError('This visit is longer than salon hours allow. Please remove a treatment.'); return; }
+    }
+    if (step === 1 && scheduleError) { setError(scheduleError); return; }
     setStep((s) => s + 1);
   };
 
@@ -1804,12 +2025,12 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
         exit={{ scale: 0.95, opacity: 0, y: 24 }}
         transition={{ type: 'spring', stiffness: 300, damping: 28 }}
         className={`w-full ${
-          step === 2 ? 'max-w-4xl' : step === 3 ? 'max-w-xl' : 'max-w-2xl'
-        } max-h-[96dvh] sm:max-h-[90vh] my-auto flex flex-col rounded-t-3xl sm:rounded-[2.2rem] overflow-hidden shadow-2xl bg-white border border-[rgba(191,161,95,0.3)]`}
+          step === 3 ? 'max-w-xl sm:h-auto' : 'max-w-5xl sm:h-[min(880px,92dvh)]'
+        } h-[100dvh] max-h-[100dvh] sm:max-h-[92dvh] my-auto flex flex-col rounded-t-3xl sm:rounded-[28px] overflow-hidden shadow-2xl shadow-black/30 bg-white border border-[rgba(191,161,95,0.3)] transition-[max-width] duration-300`}
       >
         {/* Fixed Header */}
-        <div className="flex-shrink-0 px-5 sm:px-7 pt-5 pb-3 border-b border-slate-100 bg-white">
-          <div className="flex items-center justify-between mb-3">
+        <div className="flex-shrink-0 px-4 sm:px-7 pt-[max(1rem,env(safe-area-inset-top))] sm:pt-5 pb-4 border-b border-slate-100 bg-white">
+          <div className="flex items-start justify-between gap-3 mb-4">
             <div className="flex items-center gap-2.5">
               <div>
                 <h2 id="booking-wizard-title" className="text-base sm:text-lg font-black text-slate-900 leading-tight" style={{ fontFamily: "'Playfair Display', serif" }}>
@@ -1824,19 +2045,20 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+                className="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-emerald-700"
                 title="Close"
+                aria-label="Close booking"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          <StepIndicator step={step} />
+          <StepIndicator step={step} onStepClick={goToStep} />
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 no-scrollbar">
+        <div ref={bodyRef} className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-7 py-5 no-scrollbar">
           <AnimatePresence mode="wait">
             <motion.div
               key={step}
@@ -1850,6 +2072,7 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
                   services={data?.available_services || []}
                   selectedIds={selectedServices.map(s => s.id)}
                   onToggle={(id) => {
+                    setError('');
                     setSelectedServices(prev => {
                       const exists = prev.find(s => s.id === id);
                       if (exists) return prev.filter(s => s.id !== id);
@@ -1877,18 +2100,20 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
                   date={selectedDate}
                   time={selectedTime}
                   notes={notes}
-                  onNotesChange={setNotes}
+                  onNotesChange={editField('notes', setNotes)}
                   clientName={clientName}
-                  onClientNameChange={setClientName}
+                  onClientNameChange={editField('name', setClientName)}
                   clientEmail={clientEmail}
                   clientPhone={clientPhone}
-                  onClientPhoneChange={setClientPhone}
+                  onClientPhoneChange={editField('phone', setClientPhone)}
                   clientAddress={clientAddress}
-                  onClientAddressChange={setClientAddress}
+                  onClientAddressChange={editField('address', setClientAddress)}
                   serviceType={serviceType}
-                  onServiceTypeChange={setServiceType}
+                  onServiceTypeChange={editField('address', setServiceType)}
                   paymentMethod={paymentMethod}
                   onPaymentMethodChange={setPaymentMethod}
+                  errors={shownErrors}
+                  onBlurField={markTouched}
                 />
               )}
               {step === 3 && (
@@ -1926,19 +2151,34 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
               </p>
             )}
 
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:gap-4">
               <button
                 type="button"
                 onClick={handleBack}
                 disabled={step === 0 || submitting}
                 aria-label="Go back to previous step"
-                className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-500 transition-all hover:text-slate-800 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed border border-slate-200 bg-white min-h-[44px] w-full sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400"
+                className={`${step === 0 ? 'max-sm:hidden sm:invisible' : ''} flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-500 transition-all hover:text-slate-800 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed border border-slate-200 bg-white min-h-[44px] w-full sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400`}
               >
                 <ChevronLeft className="w-3.5 h-3.5" /> Back
               </button>
 
+              {/* Running visit summary — keeps context visible on every step */}
+              <div className="flex-1 min-w-0 flex items-center justify-center sm:justify-end gap-3 text-xs" aria-live="polite">
+                {selectedServices.length > 0 ? (
+                  <>
+                    <span className="text-slate-500 truncate">
+                      <strong className="text-slate-800">{selectedServices.length}</strong> treatment{selectedServices.length > 1 ? 's' : ''}
+                      <span className="mx-1.5 text-slate-300">·</span>{totalDuration} mins
+                    </span>
+                    <span className="font-black text-emerald-900 tabular-nums whitespace-nowrap">{peso(totalPrice)}</span>
+                  </>
+                ) : (
+                  <span className="text-slate-400">No treatments selected yet</span>
+                )}
+              </div>
+
               {step < 2 ? (
-                <LuxuryBtn onClick={validatedNext} disabled={!canNext() || loadingSlots} className="w-full sm:w-auto min-h-[44px]">
+                <LuxuryBtn onClick={validatedNext} disabled={!canNext()} className="w-full sm:w-auto min-h-[48px] sm:min-h-[44px]">
                   {loadingSlots && step === 1 ? (
                     <><span className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin" /> Loading slots…</>
                   ) : (
@@ -1946,7 +2186,7 @@ const BookingWizard = ({ data, onClose, onSuccess, onOpenPayment, initialDraft, 
                   )}
                 </LuxuryBtn>
               ) : (
-                <LuxuryBtn onClick={handleSubmit} disabled={submitting || !canNext()} className="w-full sm:w-auto min-h-[44px]">
+                <LuxuryBtn onClick={handleSubmit} disabled={submitting} className="w-full sm:w-auto min-h-[48px] sm:min-h-[44px]">
                   {submitting ? (
                     <>
                       <span className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin" />
@@ -2093,7 +2333,6 @@ const ClientDashboard = () => {
 
   const completedCount = data?.bookings?.filter(b => b.status === 'Completed').length || 0;
   const activeCount = data?.bookings?.filter(b => b.status === 'Pending' || b.status === 'Confirmed' || b.status === 'In Progress').length || 0;
-  const cancelledCount = data?.bookings?.filter(b => b.status === 'Cancelled').length || 0;
   const stamps = Math.min(completedCount + 3, 10);
 
   // Next upcoming active session

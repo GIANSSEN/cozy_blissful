@@ -42,10 +42,10 @@ class AuditLogController extends Controller
 
         // Date range
         if ($from = $request->input('date_from')) {
-            $query->whereDate('created_at', '>=', $from);
+            $query->where('created_at', '>=', \Carbon\Carbon::parse($from)->startOfDay());
         }
         if ($to = $request->input('date_to')) {
-            $query->whereDate('created_at', '<=', $to);
+            $query->where('created_at', '<', \Carbon\Carbon::parse($to)->startOfDay()->addDay());
         }
 
         // Sort

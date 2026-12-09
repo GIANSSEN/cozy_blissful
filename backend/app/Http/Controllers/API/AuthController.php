@@ -303,10 +303,10 @@ class AuthController extends Controller
                 ]
             );
 
-            // Send password reset email via SMTP
-            Mail::to($user->email)->send(new ResetPasswordMail($user, $rawToken));
+            // Queue password reset email (sent by the queue worker — keeps the request fast)
+            Mail::to($user->email)->queue(new ResetPasswordMail($user, $rawToken));
 
-            Log::info('Password reset email sent successfully', ['email' => $email]);
+            Log::info('Password reset email queued', ['email' => $email]);
 
             return response()->json([
                 'message' => 'Password reset link sent to your email address!'

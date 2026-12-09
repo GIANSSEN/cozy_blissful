@@ -156,7 +156,7 @@ class PaymentController extends Controller
             // Stamp paymongo_session_id on ALL appointments in the group so
             // the webhook / verify can resolve any of them back to the group.
             DB::transaction(function () use ($appointments, $session) {
-                $appointments->each(fn($a) => $a->update([
+                $appointments->each(fn(Appointment $a) => $a->update([
                     'payment_status'      => 'awaiting_payment',
                     'payment_method'      => 'online',
                     'paymongo_session_id' => $session['id'],

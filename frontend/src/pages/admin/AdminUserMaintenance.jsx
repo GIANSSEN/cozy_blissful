@@ -86,7 +86,7 @@ const INITIAL_PERMS = {
 
 const MOCK_USERS = [
   { id: 1, name: 'Anna Reyes', email: 'anna@cozy.spa', phone: '+63 919 555 6666', role: 'therapist', specialty: 'Swedish & Hot Stone', status: 'active', joined: '2025-02-20', commRate: 40 },
-  { id: 2, name: 'Grace Tan', email: 'grace@cozy.spa', phone: '+63 921 999 0000', role: 'therapist', specialty: 'Hilot & Shiatsu', status: 'inactive', joined: '2025-06-01', commRate: 40 },
+  { id: 2, name: 'Grace Tan', email: 'grace@cozy.spa', phone: '+63 921 999 0000', role: 'therapist', specialty: 'Shiatsu & Aromatherapy', status: 'inactive', joined: '2025-06-01', commRate: 40 },
   { id: 3, name: 'Leo Garcia', email: 'leo@cozy.spa', phone: '+63 920 777 8888', role: 'therapist', specialty: 'Deep Tissue & Sports', status: 'active', joined: '2025-05-15', commRate: 45 },
   { id: 4, name: 'Maria Santos', email: 'maria@cozy.spa', phone: '+63 917 111 2222', role: 'staff', specialty: 'Front Desk Coordinator', status: 'active', joined: '2025-03-10', commRate: 0 },
   { id: 5, name: 'Juan Dela Cruz', email: 'juan@cozy.spa', phone: '+63 918 333 4444', role: 'staff', specialty: 'Operations Lead', status: 'active', joined: '2025-04-01', commRate: 0 },
@@ -94,7 +94,7 @@ const MOCK_USERS = [
 ];
 
 const THERAPIST_SPECIALTY_PRESETS = [
-  'Swedish & Deep Tissue', 'Hot Stone Massage', 'Shiatsu & Hilot',
+  'Swedish & Deep Tissue', 'Hot Stone Massage', 'Shiatsu',
   'Sports & Recovery', 'Aromatherapy', 'Prenatal Massage',
   'Foot Reflexology', 'Thai Massage',
 ];

@@ -22,6 +22,18 @@ use App\Traits\ValidatesBookingCapacity;
 class ClientController extends Controller
 {
     use ValidatesBookingCapacity;
+
+    /**
+     * SQL expression that appends $text to the `notes` column.
+     * MySQL needs CONCAT(); SQLite (used by the test suite) uses ||.
+     */
+    private function appendNoteSql(string $text): \Illuminate\Contracts\Database\Query\Expression
+    {
+        $quoted = DB::getPdo()->quote($text);
+        return DB::getDriverName() === 'sqlite'
+            ? DB::raw("COALESCE(notes, '') || {$quoted}")
+            : DB::raw("CONCAT(COALESCE(notes, ''), {$quoted})");
+    }
     /**
      * Display client bookings and active options.
      */
@@ -214,14 +226,14 @@ class ClientController extends Controller
             ->where('created_at', '<', Carbon::now()->subMinutes(30))
             ->update([
                 'status' => 'Cancelled',
-                'notes'  => DB::raw("CONCAT(COALESCE(notes, ''), ' [System: Auto-cancelled due to expired payment window]')")
+                'notes'  => $this->appendNoteSql(' [System: Auto-cancelled due to expired payment window]')
             ]);
 
         $existingAppointments = Appointment::query()
             ->select('id', 'therapist_id', 'datetime', 'service_id')
             ->with(['service:id,duration'])
             ->whereIn('status', ['Pending', 'Confirmed'])
-            ->whereDate('datetime', $dateString)
+            ->onDate($dateString)
             ->when($requestedTherapistId, fn($q) => $q->where('therapist_id', $requestedTherapistId))
             ->get();
 
@@ -303,20 +315,36 @@ class ClientController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Normalise the mobile number (strip spaces, dashes, brackets) so
+        // "0917 123 4567" and "+63 917-123-4567" validate the same way.
+        if ($request->filled('client_phone')) {
+            $request->merge([
+                'client_phone' => preg_replace('/[\s\-()]/', '', (string) $request->input('client_phone')),
+            ]);
+        }
+
         $request->validate([
-            'service_ids' => 'sometimes|array|min:1',
-            'service_ids.*' => 'exists:services,id',
+            'service_ids' => 'sometimes|array|min:1|max:10',
+            'service_ids.*' => 'distinct|exists:services,id',
             'service_id' => 'sometimes|exists:services,id', // backward compat
             'primary_service_id' => 'sometimes|exists:services,id',
             'therapist_id' => 'nullable|exists:users,id',
             'datetime' => 'required|date|after:now',
             'total_duration' => 'sometimes|integer|min:15|max:480',
             'notes' => 'nullable|string|max:2000|not_regex:/<[^>]*>/',
-            'client_name' => 'nullable|string|max:150',
-            'client_phone' => 'nullable|string|max:50',
+            'client_name' => 'required|string|min:2|max:150',
+            'client_phone' => ['required', 'string', 'regex:/^(\+?63|0)9\d{9}$/'],
             'client_address' => 'nullable|string|max:500',
             'service_type' => 'nullable|string|in:walk_in,home_service,salon,home',
-            'payment_method' => 'nullable|string|max:50',
+            'payment_method' => 'nullable|string|in:cash,gcash,maya,qrph,online',
+        ], [
+            'client_name.required' => 'Please provide your full name.',
+            'client_name.min' => 'Full name must be at least 2 characters.',
+            'client_phone.required' => 'Please provide your mobile number.',
+            'client_phone.regex' => 'Please enter a valid PH mobile number (e.g. 0917 123 4567).',
+            'service_ids.*.distinct' => 'The same treatment was selected twice.',
+            'datetime.after' => 'That time slot is already in the past. Please choose a future time.',
+            'notes.not_regex' => 'Special requests cannot contain HTML tags.',
         ]);
 
         /** @var User $user */
@@ -326,7 +354,7 @@ class ClientController extends Controller
         $rawType = strtolower((string) ($request->input('service_type') ?? 'walk_in'));
         $serviceType = in_array($rawType, ['home', 'home_service'], true) ? 'home_service' : 'walk_in';
 
-        if ($serviceType === 'home_service' && !trim((string) $request->input('client_address'))) {
+        if ($serviceType === 'home_service' && mb_strlen(trim((string) $request->input('client_address'))) < 8) {
             return response()->json([
                 'message' => 'Please provide your complete destination address for Home Service.',
                 'errors' => ['client_address' => ['Address is required for Home Service delivery.']],
@@ -347,9 +375,12 @@ class ClientController extends Controller
             return response()->json(['message' => 'At least one service must be selected.'], 422);
         }
 
-        $services = Service::whereIn('id', $serviceIds)->get();
-        if ($services->count() !== count($serviceIds)) {
-            return response()->json(['message' => 'One or more selected services not found.'], 422);
+        $services = Service::whereIn('id', $serviceIds)->where('status', 'active')->get();
+        if ($services->count() !== count(array_unique($serviceIds))) {
+            return response()->json([
+                'message' => 'One or more selected treatments are no longer available. Please review your selection.',
+                'errors' => ['service_ids' => ['Inactive or unknown service selected.']],
+            ], 422);
         }
 
         // Primary service for slot fetching / capacity check
@@ -361,6 +392,15 @@ class ClientController extends Controller
             $parsedDatetime = Carbon::parse($request->datetime);
         } catch (\Exception $e) {
             return response()->json(['message' => 'Invalid date time format.'], 422);
+        }
+
+        // ── Operating-hours guard: the whole visit must fit 9:00 AM – 9:00 PM ──
+        $startMin = (int) $parsedDatetime->format('H') * 60 + (int) $parsedDatetime->format('i');
+        if ($startMin < 9 * 60 || $startMin + max(15, $totalDuration) > 21 * 60) {
+            return response()->json([
+                'message' => 'Your visit must fit within salon hours (9:00 AM – 9:00 PM). Please pick an earlier slot or remove a treatment.',
+                'errors' => ['datetime' => ['Outside operating hours.']],
+            ], 422);
         }
 
         // ── Concurrency & Capacity check (use total duration for capacity) ────
@@ -398,7 +438,7 @@ class ClientController extends Controller
         // ── Single consolidated Gmail per checkout (multi-service included) ──
         if ($user->email) {
             try {
-                Mail::to($user->email)->send(new BookingConfirmationMail(collect($appointments)));
+                Mail::to($user->email)->queue(new BookingConfirmationMail(collect($appointments)));
             } catch (\Exception $e) {
                 Log::error('Failed to send booking confirmation email: ' . $e->getMessage());
             }
@@ -421,7 +461,7 @@ class ClientController extends Controller
             ->where('created_at', '<', Carbon::now()->subMinutes(30))
             ->update([
                 'status' => 'Cancelled',
-                'notes'  => DB::raw("CONCAT(COALESCE(notes, ''), ' [System: Auto-cancelled due to expired payment window]')")
+                'notes'  => $this->appendNoteSql(' [System: Auto-cancelled due to expired payment window]')
             ]);
 
         // 2. Active bookings limit guard: maximum 3 active uncompleted booking groups per client
@@ -524,6 +564,8 @@ class ClientController extends Controller
                 'name'     => $svc->name,
                 'price'    => (float) $svc->price,
                 'duration' => (int) $svc->duration,
+                'category' => $svc->category,
+                'image'    => $svc->image,
             ];
         })->values()->toArray();
 

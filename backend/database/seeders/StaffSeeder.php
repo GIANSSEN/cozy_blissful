@@ -38,7 +38,7 @@ class StaffSeeder extends Seeder
 
         $therapists = [
             ['name' => 'Jacky Adlawan',  'email' => 'jacky@example.com',  'specialty' => 'Swedish Massage & Aromatherapy'],
-            ['name' => 'Quenay Samson',  'email' => 'quenay@example.com',  'specialty' => 'Swedish & Hilot Massage'],
+            ['name' => 'Quenay Samson',  'email' => 'quenay@example.com',  'specialty' => 'Swedish & Traditional Massage'],
             ['name' => 'Lily Hermosa',   'email' => 'lily@example.com',    'specialty' => 'Deep Tissue & Prenatal'],
         ];
 
