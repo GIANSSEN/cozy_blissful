@@ -2,6 +2,8 @@ import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSearchParams } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
+import PageTabs from '../../components/nav/PageTabs';
+import { BOOKING_VIEWS } from '../../config/bookingViews';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
@@ -2117,12 +2119,11 @@ const AdminAppointments = () => {
     return () => window.removeEventListener('resize', fn);
   }, []);
 
+  // document.title is set by AdminLayout from the page title ("Bookings · Cozy Blissful Admin").
   useEffect(() => {
-    document.title = 'Bookings & Appointments | Cozy Blissful Admin';
     let meta = document.querySelector('meta[name="description"]');
     if (!meta) { meta = document.createElement('meta'); meta.setAttribute('name', 'description'); document.head.appendChild(meta); }
     meta.setAttribute('content', 'Manage all spa appointments, pending approvals, therapist assignments, and session completion for Cozy Blissful.');
-    return () => { document.title = 'Admin | Cozy Blissful'; };
   }, []);
 
   const showToast = useCallback((msg, type = 'success') => toast[type]?.(msg) ?? toast.success(msg), [toast]);
@@ -2330,6 +2331,7 @@ const AdminAppointments = () => {
       searchData={searchData}
       onSearchSelect={item => item.onSelect && item.onSelect()}
     >
+      <PageTabs ariaLabel="Bookings views" tabs={BOOKING_VIEWS} className="mb-4 sm:mb-5" />
       <style>{`
         /* ── Bookings page root never pushes the sidebar ── */
         .cb-booking-stat-grid,

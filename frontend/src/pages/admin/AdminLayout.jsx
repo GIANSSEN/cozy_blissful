@@ -1,14 +1,16 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Sidebar from '../../components/Sidebar';
+import Breadcrumbs from '../../components/nav/Breadcrumbs';
+import { ADMIN_NAV } from '../../config/adminNav';
 import {
   Menu, Search, LogOut, Home, X, Settings, Sun, Moon,
-  Command, Bell, ChevronRight, Clock, ArrowLeft, User as UserIcon,
+  Bell, ChevronRight, Clock, ArrowLeft, User as UserIcon,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useToast } from '../../context/ToastContext';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import RoleIdentityBadge from '../../components/profile/RoleIdentityBadge';
 import ProfileMenu from '../../components/profile/ProfileMenu';
@@ -27,18 +29,6 @@ const SEARCH_INDEX = [
   { label: 'System Settings', desc: 'General & Spa Preferences', path: '/admin/settings', category: 'Settings' },
 ];
 
-/* ── Breadcrumb path map ─────────────────────────────────────────── */
-const BREADCRUMB_MAP = {
-  '/admin/dashboard': ['Admin', 'Dashboard'],
-  '/admin/appointments': ['Admin', 'Bookings'],
-  '/admin/customers': ['Admin', 'Customers'],
-  '/admin/services': ['Admin', 'Services'],
-  '/admin/staff': ['Admin', 'Staff'],
-  '/admin/history': ['Admin', 'History'],
-  '/admin/users': ['Admin', 'User Maintenance'],
-  '/admin/audit-logs': ['Admin', 'Audit Logs'],
-  '/admin/settings': ['Admin', 'Settings'],
-};
 
 /* ── Remove static mock — now driven by NotificationContext ─────── */
 
@@ -112,7 +102,6 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
   const { toast } = useToast();
   const { notifs, unreadCount, markRead, markAllRead, refresh } = useNotifications();
   const navigate = useNavigate();
-  const location = useLocation();
 
   const searchInputRef = useRef(null);
   const mobileSearchInputRef = useRef(null);
@@ -122,7 +111,13 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
 
   const isDark = theme === 'dark';
 
-  const breadcrumbs = BREADCRUMB_MAP[location.pathname] || ['Admin', title];
+  /* Pages outside the menu (e.g. /admin/staff) still get "Admin / <title>". */
+  const fallbackCrumbs = useMemo(() => ['Admin', title], [title]);
+
+  /* Browser tab title: "<Page> · Cozy Blissful Admin" */
+  useEffect(() => {
+    document.title = `${title} · Cozy Blissful Admin`;
+  }, [title]);
 
   /* merged search index */
   const allSearchItems = useMemo(() => [...SEARCH_INDEX, ...searchData], [searchData]);
@@ -150,10 +145,12 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
     };
   }, []);
 
-  /* Ctrl+K shortcut */
+  /* "/" focuses the header search (Ctrl/Cmd+K belongs to the sidebar menu search) */
   useEffect(() => {
     const handler = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const typing = e.target instanceof HTMLElement
+        && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName));
+      if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         searchInputRef.current?.focus();
         setIsSearchFocused(true);
@@ -275,7 +272,11 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
         Skip to main content
       </a>
       {/* ── Sidebar ── */}
-      <Sidebar isOpen={mobileSidebarOpen} onClose={() => setMobileSidebarOpen(false)} />
+      <Sidebar
+        isOpen={mobileSidebarOpen}
+        onClose={() => setMobileSidebarOpen(false)}
+        onOpen={() => setMobileSidebarOpen(true)}
+      />
 
       {/* ── Right canvas ── */}
       <div className="flex-1 flex flex-col min-h-0 h-full min-w-0 overflow-hidden">
@@ -493,7 +494,7 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
                       ref={searchInputRef}
                       type="search"
                       role="searchbox"
-                      aria-label="Search pages and actions (Ctrl+K)"
+                      aria-label="Search pages and actions (press /)"
                       aria-autocomplete="list"
                       aria-expanded={isSearchFocused && searchQuery.trim() !== ''}
                       aria-haspopup="listbox"
@@ -516,7 +517,7 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
                           color: isDark ? '#8a9ab0' : '#94a3b8',
                         }}
                       >
-                        <Command className="w-2.5 h-2.5" />K
+                        /
                       </kbd>
                     )}
                   </div>
@@ -903,29 +904,8 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
           </div>
         )}
 
-          {/* ── Breadcrumb sub-row ── */}
-          {!mobileSearchOpen && (
-            <div
-              className="flex items-center gap-1.5 pb-2 -mt-0.5 overflow-x-auto"
-              style={{ color: isDark ? '#3d4f63' : '#94a3b8', scrollbarWidth: 'none' }}
-            >
-              {breadcrumbs.map((crumb, i) => (
-                <React.Fragment key={crumb}>
-                  {i > 0 && <ChevronRight className="w-3 h-3 flex-shrink-0" />}
-                  <span
-                    className="text-[10px] font-semibold"
-                    style={{
-                      color: i === breadcrumbs.length - 1
-                        ? (isDark ? '#34d399' : '#0a3d30')
-                        : (isDark ? '#3d4f63' : '#94a3b8'),
-                    }}
-                  >
-                    {crumb}
-                  </span>
-                </React.Fragment>
-              ))}
-            </div>
-          )}
+          {/* ── Breadcrumb sub-row (derived from config/adminNav.js; hidden < 640px) ── */}
+          {!mobileSearchOpen && <Breadcrumbs groups={ADMIN_NAV} fallback={fallbackCrumbs} />}
         </header>
 
         {/* ── Page Content ── */}

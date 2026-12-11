@@ -9,6 +9,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
 import { motion, AnimatePresence } from 'framer-motion';
 import TopProgressBar from './components/ui/TopProgressBar';
+import { FEATURES } from './config/features';
 
 // Code-split route pages so Vite dev only transforms the active route.
 // This is the biggest cold-start win: before, all 22 pages + framer-motion +
@@ -53,6 +54,8 @@ const AdminUserMaintenance = lazyWithRetry(() => import('./pages/admin/AdminUser
 const AdminAuditLogs = lazyWithRetry(() => import('./pages/admin/AdminAuditLogs'));
 const AdminSettings = lazyWithRetry(() => import('./pages/admin/AdminSettings'));
 const AdminHistory = lazyWithRetry(() => import('./pages/admin/AdminHistory'));
+// Placeholder pages for modules behind VITE_FEATURE_* flags (routes registered only when on)
+const AdminComingSoon = lazyWithRetry(() => import('./pages/admin/AdminComingSoon'));
 
 // Therapist Pages
 const TherapistDashboard = lazyWithRetry(() => import('./pages/therapist/TherapistDashboard'));
@@ -157,6 +160,19 @@ function AnimatedRoutes() {
             <Route path="/admin/history"     element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminHistory /></PageTransition></ProtectedRoute>} />
             <Route path="/admin/audit-logs"  element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminAuditLogs /></PageTransition></ProtectedRoute>} />
             <Route path="/admin/settings"    element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminSettings /></PageTransition></ProtectedRoute>} />
+            {/* Upcoming modules — these routes do not exist until their flag is "true" */}
+            {FEATURES.pos && (
+              <Route path="/admin/pos" element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminComingSoon module="pos" /></PageTransition></ProtectedRoute>} />
+            )}
+            {FEATURES.inventory && (
+              <Route path="/admin/inventory" element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminComingSoon module="inventory" /></PageTransition></ProtectedRoute>} />
+            )}
+            {FEATURES.reports && (
+              <Route path="/admin/reports" element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminComingSoon module="reports" /></PageTransition></ProtectedRoute>} />
+            )}
+            {FEATURES.sms && (
+              <Route path="/admin/sms-logs" element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminComingSoon module="sms" /></PageTransition></ProtectedRoute>} />
+            )}
 
             {/* ── Therapist ──────────────────────────────────────────────────── */}
             <Route path="/therapist/dashboard" element={<ProtectedRoute allowedRoles={['therapist']}><PageTransition><TherapistDashboard /></PageTransition></ProtectedRoute>} />

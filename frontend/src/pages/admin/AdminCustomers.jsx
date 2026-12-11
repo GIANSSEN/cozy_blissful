@@ -600,7 +600,7 @@ const AdminCustomers = () => {
 
   return (
     <AdminLayout
-      title="Customer Registry"
+      title="Customers"
       subtitle="Unified Client Accounts, Session History &amp; Profile Directory"
       icon={Users}
     >

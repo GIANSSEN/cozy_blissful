@@ -8,8 +8,10 @@ import useImageStatus from '../../lib/useImageStatus';
 import {
   Plus, Pencil, Trash2, X, Search, Clock, ShoppingBag, CheckCircle, AlertCircle,
   Gift, Eye, LayoutGrid, List, RefreshCw, Loader2, Pause, Play, CalendarDays,
-  ImagePlus, Link2, Upload,
+  ImagePlus, Link2, Upload, ClipboardList,
 } from 'lucide-react';
+import { FEATURES } from '../../config/features';
+import ComingSoon from '../../components/nav/ComingSoon';
 
 /* ─── Constants (mirror AdminController::serviceRules / OfferController) ── */
 const BASE_CATEGORIES = ['Massage Therapy', 'Spa & Facial', 'Nail Care', 'Beauty & Wellness'];
@@ -1154,17 +1156,22 @@ const OffersTab = ({ onCountChange }) => {
 ════════════════════════════════════════════════════════════════════ */
 const AdminServices = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') === 'offers' ? 'offers' : 'services';
+  const requestedTab = searchParams.get('tab');
+  const activeTab = requestedTab === 'offers' ? 'offers'
+    : (requestedTab === 'recipes' && FEATURES.inventory) ? 'recipes'
+    : 'services';
   const [serviceCount, setServiceCount] = useState(null);
   const [offerCount, setOfferCount] = useState(null);
 
   const TABS = [
     { key: 'services', label: 'Services', icon: ShoppingBag, count: serviceCount },
     { key: 'offers', label: 'Offers', icon: Gift, count: offerCount },
+    // Behind VITE_FEATURE_INVENTORY — not rendered at all while the flag is off.
+    ...(FEATURES.inventory ? [{ key: 'recipes', label: 'Service Recipes', icon: ClipboardList, count: null }] : []),
   ];
 
   return (
-    <AdminLayout title="Service Maintenance" subtitle="Treatments, prices and bundle offers" icon={ShoppingBag}>
+    <AdminLayout title="Services" subtitle="Treatments, prices and bundle offers" icon={ShoppingBag}>
       <div className="space-y-5 pb-8">
         <div role="tablist" aria-label="Service maintenance" className="inline-flex gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900">
           {TABS.map(tb => {
@@ -1178,7 +1185,15 @@ const AdminServices = () => {
             );
           })}
         </div>
-        {activeTab === 'services' ? <ServicesTab onCountChange={setServiceCount} /> : <OffersTab onCountChange={setOfferCount} />}
+        {activeTab === 'services' && <ServicesTab onCountChange={setServiceCount} />}
+        {activeTab === 'offers' && <OffersTab onCountChange={setOfferCount} />}
+        {activeTab === 'recipes' && (
+          <ComingSoon
+            embedded
+            title="Service Recipes"
+            description="Link each treatment to the oils, linens and supplies it uses, so stock is deducted automatically when a session is completed."
+          />
+        )}
       </div>
     </AdminLayout>
   );

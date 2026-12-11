@@ -408,7 +408,7 @@ export default function AdminSettings() {
   const F = (err) => inputCls(isDark, err);
 
   return (
-    <AdminLayout title="System Settings" subtitle="Business profile, booking rules, notifications, payments & security" icon={Sliders}>
+    <AdminLayout title="Settings" subtitle="Business profile, booking rules, notifications, payments & security" icon={Sliders}>
       <MotionConfig reducedMotion="user">
         <div className="space-y-5 pb-10">
           <Toasts toasts={toasts} />

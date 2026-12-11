@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import AdminLayout from './AdminLayout';
+import PageTabs from '../../components/nav/PageTabs';
+import { BOOKING_VIEWS } from '../../config/bookingViews';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
@@ -523,12 +525,11 @@ const AdminHistory = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
+  // document.title is set by AdminLayout from the page title ("Booking History · Cozy Blissful Admin").
   useEffect(() => {
-    document.title = 'History | Cozy Blissful Admin';
     let meta = document.querySelector('meta[name="description"]');
     if (!meta) { meta = document.createElement('meta'); meta.setAttribute('name', 'description'); document.head.appendChild(meta); }
     meta.setAttribute('content', 'View-only archive of completed and cancelled spa sessions with Excel import and export.');
-    return () => { document.title = 'Admin | Cozy Blissful'; };
   }, []);
 
   const loadData = useCallback(async () => {
@@ -788,11 +789,12 @@ const AdminHistory = () => {
 
   return (
     <AdminLayout
-      title="History"
+      title="Booking History"
       subtitle="Read-only archive of completed & cancelled sessions — with Excel import / export"
       icon={Archive}
     >
       <div className="space-y-4 sm:space-y-5 min-w-0 pb-6">
+        <PageTabs ariaLabel="Bookings views" tabs={BOOKING_VIEWS} />
         {/* ── Summary Metric Cards: 2-col on phones → 4-col on lg ── */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3" role="region" aria-label="Archive summary">
           {[

@@ -17,7 +17,7 @@ import {
   RefreshCw, Mail, Phone, Lock, Briefcase,
   Eye, EyeOff, Check, Copy, AlertCircle, AlertTriangle, Info, Loader2, KeyRound,
   Trash2, MoreVertical, ArrowUpDown, Download, RotateCcw,
-  CalendarDays, Clock, Sun, Moon, Sunrise, Undo2
+  CalendarDays, Clock, Sun, Moon, Sunrise, Undo2, ShieldCheck
 } from 'lucide-react';
 import { LuxurySelect, LuxuryDropdownMenu } from '../../components/ui/LuxuryDropdown';
 
@@ -3644,10 +3644,42 @@ export default function AdminUserMaintenance() {
     setSearchParams({ tab: tabName });
   };
 
-  const subMap = { profiles: 'User Profiles', schedules: 'Work Schedules', rbac: 'Permissions' };
+  // tab=rbac is its own screen under "System"; profiles/schedules are the "Team" screen.
+  const isRbac = activeTab === 'rbac';
+  const TEAM_TABS = [
+    { key: 'profiles', label: 'Profiles', icon: UserCheck },
+    { key: 'schedules', label: 'Schedules & Availability', icon: CalendarDays },
+  ];
+  const teamTab = TEAM_TABS.some((t) => t.key === activeTab) ? activeTab : 'profiles';
 
   return (
-    <AdminLayout title="User Management" subtitle={subMap[activeTab] || 'User Profiles'} icon={UserCog}>
+    <AdminLayout
+      title={isRbac ? 'Roles & Permissions' : 'Team'}
+      subtitle={isRbac ? 'Who can see and change what in the system' : (teamTab === 'schedules' ? 'Schedules & Availability' : 'Team member profiles')}
+      icon={isRbac ? ShieldCheck : UserCog}
+    >
+      {!isRbac && (
+        <div role="tablist" aria-label="Team" className="mb-4 sm:mb-5 max-w-full overflow-x-auto">
+          <div className="inline-flex gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900">
+            {TEAM_TABS.map((tb) => {
+              const active = teamTab === tb.key;
+              return (
+                <button
+                  key={tb.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleNavigateTab(tb.key)}
+                  className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-4 min-h-10 max-lg:min-h-11 text-sm font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 dark:focus-visible:ring-emerald-400 ${active ? 'bg-emerald-800 text-white' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+                >
+                  <tb.icon className="h-4 w-4" aria-hidden="true" />
+                  {tb.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <style>{`
         select option { background: #111827 !important; color: #f0f6ff !important; }
         @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
