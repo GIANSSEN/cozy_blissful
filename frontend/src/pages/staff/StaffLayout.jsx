@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StaffSidebar from '../../components/StaffSidebar';
-import { Menu, Search, LogOut, Home, X, Sun, Moon, User as UserIcon, Command } from 'lucide-react';
+import { Menu, Search, LogOut, Home, X, Sun, Moon, User as UserIcon } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -15,7 +15,7 @@ import ConfirmModal from '../../components/ui/ConfirmModal';
 const STAFF_SEARCH_INDEX = [
   { label: 'Staff Dashboard', desc: 'Daily Overview & Operations', path: '/staff/dashboard', category: 'Pages' },
   { label: 'Bookings', desc: 'Approve, assign, reschedule, settle', path: '/staff/appointments?tab=attention', category: 'Pages' },
-  { label: 'Duty roster', desc: 'Who works which day', path: '/staff/therapists', category: 'Pages' },
+  { label: 'Availability Calendar', desc: 'Duty roster · who works which day', path: '/staff/therapists', category: 'Pages' },
 ];
 
 /**
@@ -67,10 +67,17 @@ const StaffLayout = ({ children, title = 'Staff Portal', subtitle, icon: PageIco
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  // Keyboard shortcut for Search (Ctrl+K or Cmd+K)
+  // Browser tab title: "<Page> · Cozy Blissful Staff"
+  useEffect(() => {
+    document.title = `${title} · Cozy Blissful Staff`;
+  }, [title]);
+
+  // "/" focuses the header search (Ctrl/Cmd+K belongs to the sidebar menu search)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const typing = e.target instanceof HTMLElement
+        && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName));
+      if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         searchInputRef.current?.focus();
         setIsSearchFocused(true);
@@ -135,7 +142,11 @@ const StaffLayout = ({ children, title = 'Staff Portal', subtitle, icon: PageIco
           .staff-search-hit:hover { background: ${isDark ? 'rgba(52,211,153,0.1)' : 'rgba(10,61,48,0.05)'} !important; }
         }
       `}</style>
-      <StaffSidebar isOpen={mobileSidebarOpen} onClose={() => setMobileSidebarOpen(false)} />
+      <StaffSidebar
+        isOpen={mobileSidebarOpen}
+        onClose={() => setMobileSidebarOpen(false)}
+        onOpen={() => setMobileSidebarOpen(true)}
+      />
 
       {/* ── Right canvas ── */}
       <div className="flex-1 flex flex-col min-h-screen overflow-x-hidden min-w-0">
@@ -336,7 +347,7 @@ const StaffLayout = ({ children, title = 'Staff Portal', subtitle, icon: PageIco
                   ref={searchInputRef}
                   type="search"
                   role="searchbox"
-                  aria-label="Search staff portal (Ctrl+K)"
+                  aria-label="Search staff portal (press /)"
                   placeholder="Search…"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -361,7 +372,7 @@ const StaffLayout = ({ children, title = 'Staff Portal', subtitle, icon: PageIco
                       color: isDark ? '#8a9ab0' : '#8a9099',
                     }}
                   >
-                    <Command className="w-2.5 h-2.5" />K
+                    /
                   </kbd>
                 )}
               </div>

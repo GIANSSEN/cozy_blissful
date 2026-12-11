@@ -78,7 +78,7 @@ const StaffTherapists = () => {
   const onDutyCount = (date) => (therapists || []).filter((t) => t.availabilities.includes(date)).length;
 
   return (
-    <StaffLayout title="Duty roster" subtitle="Who works which day" icon={Users}>
+    <StaffLayout title="Availability Calendar" subtitle="Duty roster · who works which day" icon={Users}>
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xl">

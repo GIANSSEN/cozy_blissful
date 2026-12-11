@@ -64,6 +64,7 @@ const TherapistDashboard = lazyWithRetry(() => import('./pages/therapist/Therapi
 const StaffDashboard = lazyWithRetry(() => import('./pages/staff/StaffDashboard'));
 const StaffTherapists = lazyWithRetry(() => import('./pages/staff/StaffTherapists'));
 const StaffAppointments = lazyWithRetry(() => import('./pages/staff/StaffAppointments'));
+const StaffComingSoon = lazyWithRetry(() => import('./pages/staff/StaffComingSoon'));
 
 // Client Pages
 const ClientDashboard = lazyWithRetry(() => import('./pages/client/ClientDashboard'));
@@ -181,6 +182,13 @@ function AnimatedRoutes() {
             <Route path="/staff/dashboard"    element={<ProtectedRoute allowedRoles={['staff']}><PageTransition><StaffDashboard /></PageTransition></ProtectedRoute>} />
             <Route path="/staff/therapists"   element={<ProtectedRoute allowedRoles={['staff']}><PageTransition><StaffTherapists /></PageTransition></ProtectedRoute>} />
             <Route path="/staff/appointments" element={<ProtectedRoute allowedRoles={['staff']}><PageTransition><StaffAppointments /></PageTransition></ProtectedRoute>} />
+            {/* Upcoming modules — these routes do not exist until their flag is "true" */}
+            {FEATURES.pos && (
+              <Route path="/staff/pos" element={<ProtectedRoute allowedRoles={['staff']}><PageTransition><StaffComingSoon module="pos" /></PageTransition></ProtectedRoute>} />
+            )}
+            {FEATURES.inventory && (
+              <Route path="/staff/inventory" element={<ProtectedRoute allowedRoles={['staff']}><PageTransition><StaffComingSoon module="inventory" /></PageTransition></ProtectedRoute>} />
+            )}
 
             {/* ── Client ─────────────────────────────────────────────────────── */}
             {/* /booking/dashboard redirects to canonical /client/dashboard (MED-7) */}

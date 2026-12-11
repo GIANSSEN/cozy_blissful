@@ -8,10 +8,18 @@ import { isFeatureEnabled } from './features';
 /** Link target of an item or child: path plus `?tab=` when it has one. */
 export const hrefOf = (node) => (node.tab ? `${node.path}?tab=${encodeURIComponent(node.tab)}` : node.path);
 
-/** Feature flag, permission and role checks for one node. */
+/**
+ * Feature flag, permission and role checks for one node.
+ * `permission` may be a string or an array (any one of them is enough), because
+ * role defaults use Spatie names (manage-appointments) while per-user overrides
+ * use module keys (bookings).
+ */
 export const isNodeAllowed = (node, { can, role }) => {
   if (!isFeatureEnabled(node.featureFlag)) return false;
-  if (node.permission && !(typeof can === 'function' && can(node.permission))) return false;
+  if (node.permission) {
+    const needed = Array.isArray(node.permission) ? node.permission : [node.permission];
+    if (!(typeof can === 'function' && needed.some((p) => can(p)))) return false;
+  }
   if (Array.isArray(node.roles) && node.roles.length > 0) {
     const r = String(role || '').toLowerCase();
     if (!node.roles.map((x) => String(x).toLowerCase()).includes(r)) return false;
@@ -47,11 +55,13 @@ export const isChildActive = (child, pathname, tab) => {
   return tab ? tab === child.tab : Boolean(child.defaultTab);
 };
 
-/** A top-level item is active on its own path, any matchPath, or an active child. */
+/**
+ * A top-level item is active on its own path, any matchPath, or an active child.
+ * (A parent's matchPaths cover tabs that are not in its submenu, e.g. staff
+ * Bookings on ?tab=attention.)
+ */
 export const isItemActive = (item, pathname, tab) => {
-  if (Array.isArray(item.children) && item.children.length > 0) {
-    return item.children.some((child) => isChildActive(child, pathname, tab));
-  }
+  if (Array.isArray(item.children) && item.children.some((child) => isChildActive(child, pathname, tab))) return true;
   if (pathMatches(pathname, item.path)) return true;
   return (item.matchPaths || []).some((p) => pathMatches(pathname, p));
 };

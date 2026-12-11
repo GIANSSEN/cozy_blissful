@@ -480,7 +480,11 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
         initial={false}
         animate={isDesktop ? { width: desktopWidth, x: 0 } : { x: isOpen ? 0 : '-105%' }}
         transition={transition}
-        className="fixed lg:static left-0 top-0 z-[100] lg:z-30 flex flex-col shrink-0 h-[100dvh] max-h-[100dvh] lg:h-full lg:max-h-full antialiased bg-[var(--sb-bg)] border-r border-[var(--sb-border)] overscroll-contain"
+        className={`fixed left-0 top-0 z-[100] lg:z-30 flex flex-col shrink-0 h-[100dvh] max-h-[100dvh] antialiased bg-[var(--sb-bg)] border-r border-[var(--sb-border)] overscroll-contain ${
+          meta.desktopPosition === 'sticky'
+            ? 'lg:sticky lg:self-start' // layout scrolls the window: stay pinned at 100dvh
+            : 'lg:static lg:h-full lg:max-h-full' // layout is a fixed-height shell
+        }`}
         style={{
           ...vars,
           width: isDesktop ? undefined : 'min(86vw, 320px)',
