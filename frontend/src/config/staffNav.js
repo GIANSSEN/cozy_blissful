@@ -36,7 +36,7 @@ export const STAFF_NAV = [
         id: 'pos', label: 'Point of Sale', icon: ShoppingCart,
         path: '/staff/pos', matchPaths: ['/staff/pos'],
         permission: ['manage-appointments', 'bookings'],
-        featureFlag: 'pos',
+        featureFlag: 'pos', isNew: true,
       },
     ],
   },
@@ -63,7 +63,7 @@ export const STAFF_NAV = [
         id: 'inventory', label: 'Inventory', icon: Package,
         path: null, matchPaths: ['/staff/inventory'],
         permission: ['manage-services', 'services'],
-        featureFlag: 'inventory',
+        featureFlag: 'inventory', isNew: true,
         children: [
           { id: 'stock-items', label: 'Stock Items', icon: Boxes, path: '/staff/inventory', tab: 'items', defaultTab: true },
           { id: 'deliveries', label: 'Deliveries & Orders', icon: Truck, path: '/staff/inventory', tab: 'deliveries' },

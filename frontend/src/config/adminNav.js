@@ -18,6 +18,7 @@
  *  - roles       hidden unless the signed-in role is listed
  *  - featureFlag hidden (not rendered, no route) unless config/features.js enables it
  *  - badgeKey    key into the nav-counts object for the small count pill
+ *  - isNew       shows a small "NEW" tag next to the label
  */
 import {
   LayoutDashboard, CalendarCheck, ShoppingCart, Users, ShoppingBag, Gift,
@@ -51,7 +52,7 @@ export const ADMIN_NAV = [
       {
         id: 'pos', label: 'Point of Sale', icon: ShoppingCart,
         path: '/admin/pos', matchPaths: ['/admin/pos'],
-        featureFlag: 'pos',
+        featureFlag: 'pos', isNew: true,
       },
       {
         id: 'customers', label: 'Customers', icon: Users,
@@ -71,13 +72,13 @@ export const ADMIN_NAV = [
         children: [
           { id: 'services-list', label: 'Services', icon: ShoppingBag, path: '/admin/services', tab: 'services', defaultTab: true },
           { id: 'offers', label: 'Offers', icon: Gift, path: '/admin/services', tab: 'offers' },
-          { id: 'recipes', label: 'Service Recipes', icon: ClipboardList, path: '/admin/services', tab: 'recipes', featureFlag: 'inventory' },
+          { id: 'recipes', label: 'Service Recipes', icon: ClipboardList, path: '/admin/services', tab: 'recipes', featureFlag: 'inventory', isNew: true },
         ],
       },
       {
         id: 'inventory', label: 'Inventory', icon: Package,
         path: null, matchPaths: ['/admin/inventory'],
-        featureFlag: 'inventory',
+        featureFlag: 'inventory', isNew: true,
         children: [
           { id: 'stock-items', label: 'Stock Items', icon: Boxes, path: '/admin/inventory', tab: 'items', defaultTab: true, badgeKey: 'lowStock' },
           { id: 'deliveries', label: 'Deliveries & Orders', icon: Truck, path: '/admin/inventory', tab: 'deliveries' },
@@ -92,7 +93,7 @@ export const ADMIN_NAV = [
     label: 'Team',
     items: [
       {
-        id: 'team', label: 'Team', icon: UserCog,
+        id: 'team', label: 'Team', icon: UserCog, // formerly User Management
         path: null, matchPaths: [],
         permission: 'manage-staff',
         children: [
@@ -109,7 +110,7 @@ export const ADMIN_NAV = [
       {
         id: 'reports', label: 'Reports', icon: ChartColumn,
         path: '/admin/reports', matchPaths: ['/admin/reports'],
-        featureFlag: 'reports',
+        featureFlag: 'reports', isNew: true,
       },
     ],
   },
@@ -124,7 +125,7 @@ export const ADMIN_NAV = [
           { id: 'settings', label: 'Settings', icon: SlidersHorizontal, path: '/admin/settings' },
           { id: 'rbac', label: 'Roles & Permissions', icon: ShieldCheck, path: '/admin/users', tab: 'rbac', roles: ['admin'] },
           { id: 'audit-logs', label: 'Audit Logs', icon: History, path: '/admin/audit-logs' },
-          { id: 'sms-logs', label: 'SMS Logs', icon: MessageSquare, path: '/admin/sms-logs', featureFlag: 'sms' },
+          { id: 'sms-logs', label: 'SMS Logs', icon: MessageSquare, path: '/admin/sms-logs', featureFlag: 'sms', isNew: true },
         ],
       },
     ],

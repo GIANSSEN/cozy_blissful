@@ -108,6 +108,16 @@ function Badge({ count, label, dot }) {
   );
 }
 
+/* ── "NEW" tag for freshly added modules ─────────────────────────── */
+function NewTag({ show }) {
+  if (!show) return null;
+  return (
+    <span className="shrink-0 px-1.5 h-[18px] rounded-md text-[10px] font-extrabold tracking-[0.06em] leading-[18px] bg-[var(--sb-new-bg)] text-[var(--sb-new-txt)]">
+      NEW
+    </span>
+  );
+}
+
 /* ════════════════════════════════════════════════════════════════ */
 export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, counts = {} }) {
   const { logout, can, role } = useAuth();
@@ -321,6 +331,7 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
         {active && activeBar}
         <Icon className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-[var(--sb-accent)]' : 'text-[var(--sb-txt-muted)]'}`} aria-hidden="true" />
         <span className="flex-1 min-w-0 truncate"><Highlight text={item.label} query={search} /></span>
+        <NewTag show={item.isNew} />
         {busy
           ? <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[var(--sb-accent)]" aria-hidden="true" />
           : <Badge count={count} label={badgeLabel(item.badgeKey)} />}
@@ -345,6 +356,7 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
           {active && activeBar}
           {ChildIcon && <ChildIcon className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--sb-accent)]' : 'text-[var(--sb-txt-muted)]'}`} aria-hidden="true" />}
           <span className="flex-1 min-w-0 truncate"><Highlight text={child.label} query={inFlyout ? '' : search} /></span>
+          <NewTag show={child.isNew} />
           {busy
             ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-[var(--sb-accent)]" aria-hidden="true" />
             : <Badge count={countFor(child.badgeKey)} label={badgeLabel(child.badgeKey)} />}
@@ -407,6 +419,7 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
         >
           <Icon className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-[var(--sb-accent)]' : 'text-[var(--sb-txt-muted)]'}`} aria-hidden="true" />
           <span className="flex-1 min-w-0 text-left truncate"><Highlight text={item.label} query={search} /></span>
+          <NewTag show={item.isNew} />
           {!open && <Badge count={childCount} label={badgeLabel(childBadgeKey)} />}
           <ChevronDown
             className={`w-4 h-4 shrink-0 text-[var(--sb-txt-muted)] transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
@@ -581,7 +594,7 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Escape' && search) { e.stopPropagation(); setSearch(''); } }}
-                placeholder="Search menu…"
+                placeholder="Search menus…"
                 aria-label="Search menu"
                 aria-controls={`${sid}-nav`}
                 className="flex-1 min-w-0 bg-transparent outline-none text-[16px] lg:text-[13px] text-[var(--sb-txt)] placeholder:text-[var(--sb-txt-muted)]"

@@ -1191,7 +1191,8 @@ const AdminServices = () => {
           <ComingSoon
             embedded
             title="Service Recipes"
-            description="Link each treatment to the oils, linens and supplies it uses, so stock is deducted automatically when a session is completed."
+            description="The products each service uses, so stock is deducted automatically when a session is completed."
+            points={['Products and quantity per service', 'Auto-deduct from Inventory on completion', 'Feeds the Inventory usage report']}
           />
         )}
       </div>
