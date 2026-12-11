@@ -56,6 +56,7 @@ const AdminSettings = lazyWithRetry(() => import('./pages/admin/AdminSettings'))
 const AdminHistory = lazyWithRetry(() => import('./pages/admin/AdminHistory'));
 // Placeholder pages for modules behind VITE_FEATURE_* flags (routes registered only when on)
 const AdminComingSoon = lazyWithRetry(() => import('./pages/admin/AdminComingSoon'));
+const AdminInventory = lazyWithRetry(() => import('./pages/admin/AdminInventory'));
 
 // Therapist Pages
 const TherapistDashboard = lazyWithRetry(() => import('./pages/therapist/TherapistDashboard'));
@@ -65,6 +66,7 @@ const StaffDashboard = lazyWithRetry(() => import('./pages/staff/StaffDashboard'
 const StaffTherapists = lazyWithRetry(() => import('./pages/staff/StaffTherapists'));
 const StaffAppointments = lazyWithRetry(() => import('./pages/staff/StaffAppointments'));
 const StaffComingSoon = lazyWithRetry(() => import('./pages/staff/StaffComingSoon'));
+const StaffInventory = lazyWithRetry(() => import('./pages/staff/StaffInventory'));
 
 // Client Pages
 const ClientDashboard = lazyWithRetry(() => import('./pages/client/ClientDashboard'));
@@ -166,7 +168,7 @@ function AnimatedRoutes() {
               <Route path="/admin/pos" element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminComingSoon module="pos" /></PageTransition></ProtectedRoute>} />
             )}
             {FEATURES.inventory && (
-              <Route path="/admin/inventory" element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminComingSoon module="inventory" /></PageTransition></ProtectedRoute>} />
+              <Route path="/admin/inventory" element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminInventory /></PageTransition></ProtectedRoute>} />
             )}
             {FEATURES.reports && (
               <Route path="/admin/reports" element={<ProtectedRoute allowedRoles={['admin']}><PageTransition><AdminComingSoon module="reports" /></PageTransition></ProtectedRoute>} />
@@ -187,7 +189,7 @@ function AnimatedRoutes() {
               <Route path="/staff/pos" element={<ProtectedRoute allowedRoles={['staff']}><PageTransition><StaffComingSoon module="pos" /></PageTransition></ProtectedRoute>} />
             )}
             {FEATURES.inventory && (
-              <Route path="/staff/inventory" element={<ProtectedRoute allowedRoles={['staff']}><PageTransition><StaffComingSoon module="inventory" /></PageTransition></ProtectedRoute>} />
+              <Route path="/staff/inventory" element={<ProtectedRoute allowedRoles={['staff']}><PageTransition><StaffInventory /></PageTransition></ProtectedRoute>} />
             )}
 
             {/* ── Client ─────────────────────────────────────────────────────── */}

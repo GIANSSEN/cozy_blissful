@@ -17,7 +17,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
-  ChevronDown, ChevronLeft, Home, Loader2, LogOut, Moon, PanelLeftClose,
+  ChevronDown, Home, Loader2, LogOut, Moon, PanelLeftClose,
   PanelLeftOpen, Search, Sun, X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -136,9 +136,10 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
 
   /* ── Persisted state ── */
   const [collapsed, setCollapsed] = useState(() => readJson(meta.collapsedKey, false) === true);
+  // Accordion: at most one submenu is open, so the list stays short.
   const [openIds, setOpenIds] = useState(() => {
     const v = readJson(meta.openKey, []);
-    return Array.isArray(v) ? v : [];
+    return Array.isArray(v) ? v.slice(-1) : [];
   });
   useEffect(() => { writeJson(meta.collapsedKey, collapsed); }, [collapsed, meta.collapsedKey]);
   useEffect(() => { writeJson(meta.openKey, openIds); }, [openIds, meta.openKey]);
@@ -150,16 +151,38 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
   const visible = useMemo(() => filterNav(groups, { can, role }), [groups, can, role]);
   const shown = useMemo(() => searchNav(visible, rail ? '' : search), [visible, search, rail]);
 
-  /* Auto-expand the parent of the active child on every navigation. */
+  /* On every navigation, open the parent of the active page (and close the others). */
+  const activeParentId = visible.flatMap((g) => g.items)
+    .find((item) => item.children && isItemActive(item, pathname, tab))?.id || '';
   useEffect(() => {
-    const activeParents = visible.flatMap((g) => g.items)
-      .filter((item) => item.children && isItemActive(item, pathname, tab))
-      .map((item) => item.id);
-    if (activeParents.length === 0) return;
-    setOpenIds((prev) => (activeParents.every((id) => prev.includes(id)) ? prev : [...new Set([...prev, ...activeParents])]));
-  }, [visible, pathname, tab]);
+    if (!activeParentId) return;
+    setOpenIds((prev) => (prev.length === 1 && prev[0] === activeParentId ? prev : [activeParentId]));
+  }, [activeParentId, pathname, tab]);
 
-  const toggleOpen = (id) => setOpenIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleOpen = (id) => setOpenIds((prev) => (prev.includes(id) ? [] : [id]));
+
+  /* Soft fade at the top / bottom edge while there is more list to scroll. */
+  const navRef = useRef(null);
+  const navInnerRef = useRef(null);
+  const [fade, setFade] = useState({ top: false, bottom: false });
+  const updateFade = useCallback(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const top = el.scrollTop > 2;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setFade((f) => (f.top === top && f.bottom === bottom ? f : { top, bottom }));
+  }, []);
+  useEffect(() => {
+    updateFade();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(updateFade);
+    if (navRef.current) ro.observe(navRef.current);
+    if (navInnerRef.current) ro.observe(navInnerRef.current);
+    return () => ro.disconnect();
+  }, [updateFade]);
+  const fadeMask = fade.top || fade.bottom
+    ? `linear-gradient(to bottom, ${fade.top ? 'transparent 0, #000 20px' : '#000 0'}, ${fade.bottom ? '#000 calc(100% - 24px), transparent 100%' : '#000 100%'})`
+    : undefined;
 
   /* ── Navigation feedback (spinner + top progress bar), drawer closes after navigating ── */
   const [navigatingTo, setNavigatingTo] = useState('');
@@ -286,6 +309,8 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
 
   /* Shared row classes. 40px on desktop, 44px on touch / in the drawer. */
   const rowBase = 'sb-row group relative flex items-center w-full rounded-[12px] text-[14px] leading-tight min-h-10 max-lg:min-h-11 touch-manipulation select-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sb-focus)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--sb-bg)]';
+  /* Square icon button (footer) that lines up with the 40px / 44px rows. */
+  const iconBtn = 'sb-row relative flex items-center justify-center shrink-0 w-10 h-10 max-lg:w-11 max-lg:h-11 rounded-[12px] touch-manipulation transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sb-focus)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--sb-bg)]';
   const activeBar = <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--sb-accent)]" />;
 
   /* ── Renderers ── */
@@ -460,10 +485,17 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
         }
         @media (pointer: coarse) { #${sid} .sb-row { min-height: 44px; } }
         #${sid} input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
-        #${sid} .sb-scroll { scrollbar-width: thin; scrollbar-color: var(--sb-scroll-thumb) transparent; }
-        #${sid} .sb-scroll::-webkit-scrollbar { width: 6px; }
-        #${sid} .sb-scroll::-webkit-scrollbar-thumb { background: var(--sb-scroll-thumb); border-radius: 999px; }
+        /* Slim scrollbar, no arrow buttons, only visible while the pointer is over the list. */
+        #${sid} .sb-scroll { scrollbar-gutter: stable; }
+        #${sid} .sb-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+        #${sid} .sb-scroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
         #${sid} .sb-scroll::-webkit-scrollbar-track { background: transparent; }
+        #${sid} .sb-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+        #${sid} .sb-scroll:hover::-webkit-scrollbar-thumb, #${sid} .sb-scroll:focus-within::-webkit-scrollbar-thumb { background: var(--sb-scroll-thumb); }
+        @supports not selector(::-webkit-scrollbar) {
+          #${sid} .sb-scroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+          #${sid} .sb-scroll:hover, #${sid} .sb-scroll:focus-within { scrollbar-color: var(--sb-scroll-thumb) transparent; }
+        }
       `}</style>
 
       {/* Mobile backdrop */}
@@ -507,39 +539,29 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
         }}
       >
         {/* ── Header (fixed) ── */}
-        <div className={`shrink-0 border-b border-[var(--sb-border)] ${rail ? 'flex flex-col items-center gap-2 px-2 py-3' : 'flex items-center gap-2 px-4 py-3.5'}`}>
+        <div className={`shrink-0 border-b border-[var(--sb-border)] ${rail ? 'flex flex-col items-center gap-2 px-2 py-3' : 'flex items-center gap-2 pl-3 pr-3 h-16 max-lg:h-[68px]'}`}>
           <button
             type="button"
             onClick={() => { navigate(meta.homePath); if (!isDesktop) onClose?.(); }}
             aria-label={meta.homeLabel}
             onMouseEnter={(e) => showTip('Cozy Blissful', e.currentTarget)}
             onMouseLeave={hideTip}
-            className={`flex items-center gap-2.5 min-w-0 rounded-xl p-1 -m-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sb-focus)] ${rail ? '' : 'flex-1'}`}
+            onFocus={(e) => showTip('Cozy Blissful', e.currentTarget)}
+            onBlur={hideTip}
+            className={`flex items-center gap-3 min-w-0 rounded-xl p-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sb-focus)] ${rail ? '' : 'flex-1 -ml-1'}`}
           >
-            <span className="w-9 h-9 rounded-2xl overflow-hidden shrink-0" style={{ boxShadow: vars['--sb-logo-shadow'] }}>
+            <span className={`w-9 h-9 rounded-2xl overflow-hidden shrink-0 ${rail ? '' : 'ml-[3px]'}`} style={{ boxShadow: vars['--sb-logo-shadow'] }}>
               <img src="/cb-logo.jpg" alt="" className="w-full h-full object-cover" />
             </span>
             {!rail && (
               <span className="min-w-0">
-                <span className="block text-[13px] font-black leading-tight truncate text-[var(--sb-txt)]">Cozy Blissful</span>
-                <span className="block text-[10px] font-bold tracking-[0.18em] uppercase mt-0.5 truncate text-[var(--sb-gold)]">Spa Salon</span>
+                <span className="block text-[14px] font-black leading-tight truncate text-[var(--sb-txt)]">Cozy Blissful</span>
+                <span className="block text-[10px] font-bold tracking-[0.16em] uppercase mt-0.5 truncate text-[var(--sb-gold)]">Spa Salon</span>
               </span>
             )}
           </button>
 
-          <div className={`flex items-center gap-1.5 shrink-0 ${rail ? 'flex-col' : ''}`}>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={rail ? undefined : (isDark ? 'Switch to light mode' : 'Switch to dark mode')}
-              onMouseEnter={(e) => showTip(isDark ? 'Light mode' : 'Dark mode', e.currentTarget)}
-              onMouseLeave={hideTip}
-              className="w-9 h-9 max-lg:w-11 max-lg:h-11 rounded-xl flex items-center justify-center cursor-pointer bg-[var(--sb-input-bg)] text-[var(--sb-txt-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sb-focus)]"
-            >
-              {isDark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
-            </button>
-
+          <div className="flex items-center shrink-0">
             {/* Desktop: expand / collapse rail */}
             <button
               type="button"
@@ -550,7 +572,7 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
               title={rail ? undefined : 'Collapse sidebar'}
               onMouseEnter={(e) => showTip('Expand sidebar', e.currentTarget)}
               onMouseLeave={hideTip}
-              className="hidden lg:flex w-9 h-9 rounded-xl items-center justify-center cursor-pointer bg-[var(--sb-input-bg)] text-[var(--sb-txt-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sb-focus)]"
+              className="sb-row hidden lg:flex w-9 h-9 rounded-xl items-center justify-center cursor-pointer text-[var(--sb-txt-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sb-focus)]"
             >
               {collapsed ? <PanelLeftOpen className="w-4 h-4" aria-hidden="true" /> : <PanelLeftClose className="w-4 h-4" aria-hidden="true" />}
             </button>
@@ -585,7 +607,7 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
             </button>
           </div>
         ) : (
-          <div className="shrink-0 px-4 pt-3" role="search">
+          <div className="shrink-0 px-3 pt-3 pb-1" role="search">
             <label className="flex items-center gap-2 px-3 min-h-10 max-lg:min-h-11 rounded-xl bg-[var(--sb-input-bg)] border border-[var(--sb-border)] focus-within:ring-2 focus-within:ring-[var(--sb-focus)]">
               <Search className="w-4 h-4 shrink-0 text-[var(--sb-txt-muted)]" aria-hidden="true" />
               <input
@@ -611,12 +633,16 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
         )}
 
         {/* ── Navigation (the only scrolling part) ── */}
+        {/* pr-1.5 + the 6px scrollbar gutter = the same 12px as on the left */}
         <nav
+          ref={navRef}
           id={`${sid}-nav`}
           aria-label={meta.ariaLabel}
-          className={`sb-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pb-3 ${rail ? 'px-3' : 'px-3'}`}
-          onScroll={hideTip}
+          className="sb-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pl-3 pr-1.5 pb-3"
+          style={{ maskImage: fadeMask, WebkitMaskImage: fadeMask }}
+          onScroll={() => { hideTip(); updateFade(); }}
         >
+          <div ref={navInnerRef}>
           {shown.length === 0 && (
             <p className="px-3 py-8 text-center text-[13px] font-medium text-[var(--sb-txt-muted)]" role="status">
               No menu found
@@ -625,14 +651,14 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
           {shown.map((group, gi) => {
             const headingId = `${sid}-${uid}-g-${group.id}`;
             return (
-              <div key={group.id} className={gi === 0 ? 'pt-3' : 'pt-4'}>
+              <div key={group.id} className={gi === 0 ? 'pt-2' : 'pt-3.5'}>
                 {rail ? (
                   <>
                     {gi > 0 && <div aria-hidden="true" className="mx-2 mb-3 h-px bg-[var(--sb-border)]" />}
                     <h2 id={headingId} className="sr-only">{group.label}</h2>
                   </>
                 ) : (
-                  <h2 id={headingId} className="px-3 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--sb-txt-muted)]">
+                  <h2 id={headingId} className="px-3 pb-1 text-[11px] font-bold uppercase tracking-[0.08em] leading-5 text-[var(--sb-txt-muted)]">
                     {group.label}
                   </h2>
                 )}
@@ -646,12 +672,13 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
               </div>
             );
           })}
+          </div>
         </nav>
 
         {/* ── Footer (fixed, respects the phone gesture bar) ── */}
         <div
-          className="shrink-0 px-3 pt-2 space-y-0.5 border-t border-[var(--sb-border)]"
-          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+          className={`shrink-0 px-3 pt-2 border-t border-[var(--sb-border)] ${rail ? 'flex flex-col gap-0.5' : 'flex items-center gap-1'}`}
+          style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
         >
           <Link
             to="/"
@@ -661,26 +688,39 @@ export default function SidebarShell({ groups, meta, isOpen, onClose, onOpen, co
             onMouseLeave={hideTip}
             onFocus={(e) => showTip('Back to website', e.currentTarget)}
             onBlur={hideTip}
-            className={`${rowBase} ${rail ? 'justify-center' : 'gap-3 px-3'} font-medium text-[var(--sb-txt-sub)]`}
+            title={rail ? undefined : 'Back to website'}
+            className={`${rowBase} ${rail ? 'justify-center' : 'flex-1 min-w-0 gap-3 px-3'} font-medium text-[var(--sb-txt-sub)]`}
           >
             {navigatingTo === '/'
               ? <Loader2 className="w-[18px] h-[18px] shrink-0 animate-spin text-[var(--sb-accent)]" aria-hidden="true" />
               : <Home className="w-[18px] h-[18px] shrink-0 text-[var(--sb-txt-muted)]" aria-hidden="true" />}
-            {!rail && <span className="flex-1 truncate">Back to website</span>}
-            {!rail && <ChevronLeft className="w-4 h-4 shrink-0 opacity-0 group-hover:opacity-100 text-[var(--sb-txt-muted)]" aria-hidden="true" />}
+            {!rail && <span className="flex-1 min-w-0 truncate">Website</span>}
           </Link>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={rail ? undefined : (isDark ? 'Switch to light mode' : 'Switch to dark mode')}
+            onMouseEnter={(e) => showTip(isDark ? 'Light mode' : 'Dark mode', e.currentTarget)}
+            onMouseLeave={hideTip}
+            onFocus={(e) => showTip(isDark ? 'Light mode' : 'Dark mode', e.currentTarget)}
+            onBlur={hideTip}
+            className={`${rail ? `${rowBase} justify-center` : iconBtn} cursor-pointer text-[var(--sb-txt-muted)]`}
+          >
+            {isDark ? <Sun className="w-[18px] h-[18px]" aria-hidden="true" /> : <Moon className="w-[18px] h-[18px]" aria-hidden="true" />}
+          </button>
           <button
             type="button"
             onClick={() => setShowLogoutConfirm(true)}
             aria-label={meta.signOutLabel}
+            title={rail ? undefined : 'Sign out'}
             onMouseEnter={(e) => showTip('Sign out', e.currentTarget)}
             onMouseLeave={hideTip}
             onFocus={(e) => showTip('Sign out', e.currentTarget)}
             onBlur={hideTip}
-            className={`${rowBase} sb-danger cursor-pointer ${rail ? 'justify-center' : 'gap-3 px-3'} font-semibold text-[var(--sb-danger)]`}
+            className={`${rail ? `${rowBase} justify-center` : iconBtn} sb-danger cursor-pointer text-[var(--sb-danger)]`}
           >
             <LogOut className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
-            {!rail && <span className="flex-1 text-left truncate">Sign out</span>}
           </button>
         </div>
       </motion.aside>

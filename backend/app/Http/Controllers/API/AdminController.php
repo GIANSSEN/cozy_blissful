@@ -1636,7 +1636,11 @@ class AdminController extends Controller
     // ── ACCESS CONTROL ───────────────────────────────────────────────────────
 
     /** The only permission names the app understands (see User::getEffectivePermissions). */
-    private const APP_PERMISSIONS = ['bookings', 'services', 'history', 'settings', 'analytics', 'userMgmt'];
+    private const APP_PERMISSIONS = [
+        'bookings', 'services', 'history', 'settings', 'analytics', 'userMgmt',
+        // Inventory module (config/inventory.php)
+        'view-inventory', 'manage-inventory', 'receive-deliveries', 'manage-suppliers', 'approve-stock-counts', 'view-inventory-reports',
+    ];
 
     /** Role defaults, the permission list, and each team member's authorizations. */
     public function getPermissions()

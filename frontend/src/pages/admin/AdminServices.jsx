@@ -11,7 +11,7 @@ import {
   ImagePlus, Link2, Upload, ClipboardList,
 } from 'lucide-react';
 import { FEATURES } from '../../config/features';
-import ComingSoon from '../../components/nav/ComingSoon';
+import RecipesPanel from '../inventory/RecipesPanel';
 
 /* ─── Constants (mirror AdminController::serviceRules / OfferController) ── */
 const BASE_CATEGORIES = ['Massage Therapy', 'Spa & Facial', 'Nail Care', 'Beauty & Wellness'];
@@ -1173,12 +1173,12 @@ const AdminServices = () => {
   return (
     <AdminLayout title="Services" subtitle="Treatments, prices and bundle offers" icon={ShoppingBag}>
       <div className="space-y-5 pb-8">
-        <div role="tablist" aria-label="Service maintenance" className="inline-flex gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900">
+        <div role="tablist" aria-label="Service maintenance" className="flex max-w-full w-fit gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 [scrollbar-width:none] dark:border-slate-800 dark:bg-slate-900">
           {TABS.map(tb => {
             const active = activeTab === tb.key;
             return (
               <button key={tb.key} role="tab" aria-selected={active} type="button" onClick={() => setSearchParams({ tab: tb.key })}
-                className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${active ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 sm:px-4 py-2 min-h-10 max-lg:min-h-11 text-sm font-bold transition ${active ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
                 <tb.icon className="h-4 w-4" />{tb.label}
                 {tb.count !== null && <span className={`rounded-full px-2 text-xs ${active ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800'}`}>{tb.count}</span>}
               </button>
@@ -1187,14 +1187,8 @@ const AdminServices = () => {
         </div>
         {activeTab === 'services' && <ServicesTab onCountChange={setServiceCount} />}
         {activeTab === 'offers' && <OffersTab onCountChange={setOfferCount} />}
-        {activeTab === 'recipes' && (
-          <ComingSoon
-            embedded
-            title="Service Recipes"
-            description="The products each service uses, so stock is deducted automatically when a session is completed."
-            points={['Products and quantity per service', 'Auto-deduct from Inventory on completion', 'Feeds the Inventory usage report']}
-          />
-        )}
+        {activeTab === 'recipes' && <RecipesPanel portal="admin" />}
+
       </div>
     </AdminLayout>
   );

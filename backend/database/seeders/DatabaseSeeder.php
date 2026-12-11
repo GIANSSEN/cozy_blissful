@@ -38,6 +38,13 @@ class DatabaseSeeder extends Seeder
             'manage-services',
             'manage-staff',
             'view-reports',
+            // Inventory module
+            'view-inventory',
+            'manage-inventory',
+            'receive-deliveries',
+            'manage-suppliers',
+            'approve-stock-counts',
+            'view-inventory-reports',
         ];
 
         foreach ($permissions as $perm) {
@@ -52,6 +59,8 @@ class DatabaseSeeder extends Seeder
             'manage-therapists',
             'manage-availability',
             'manage-customers',
+            'view-inventory',
+            'receive-deliveries',
         ]);
         $therapistRole->syncPermissions([
             'view-dashboard',

@@ -7,6 +7,9 @@ import {
 import AdminLayout from './AdminLayout';
 import ComingSoon from '../../components/nav/ComingSoon';
 import PageTabs from '../../components/nav/PageTabs';
+import { FEATURES } from '../../config/features';
+import { useAuth } from '../../context/AuthContext';
+import InventoryReports from '../inventory/InventoryReports';
 
 /**
  * Admin pages for modules behind feature flags (App.jsx registers each route only
@@ -76,6 +79,9 @@ export default function AdminComingSoon({ module }) {
   const [searchParams] = useSearchParams();
   const requested = searchParams.get('tab');
   const current = m.tabs.find((t) => t.tab === requested) || m.tabs.find((t) => t.default) || null;
+  const { can } = useAuth();
+  // Reports → Inventory is live once the inventory module is on.
+  const liveInventoryReports = module === 'reports' && current?.tab === 'inventory' && FEATURES.inventory && can('view-inventory-reports');
 
   return (
     <AdminLayout title={m.title} subtitle={current ? `${current.label} · ${m.subtitle}` : m.subtitle} icon={m.icon}>
@@ -83,11 +89,15 @@ export default function AdminComingSoon({ module }) {
         {m.tabs.length > 0 && (
           <PageTabs ariaLabel={`${m.title} views`} tabs={m.tabs.map((t) => ({ ...t, to: m.path }))} />
         )}
-        <ComingSoon
-          title={current ? `${m.title} · ${current.label}` : m.title}
-          description={current ? current.description : m.description}
-          points={current ? current.points : m.points}
-        />
+        {liveInventoryReports ? (
+          <InventoryReports portal="admin" />
+        ) : (
+          <ComingSoon
+            title={current ? `${m.title} · ${current.label}` : m.title}
+            description={current ? current.description : m.description}
+            points={current ? current.points : m.points}
+          />
+        )}
       </div>
     </AdminLayout>
   );

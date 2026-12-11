@@ -70,7 +70,7 @@ class User extends Authenticatable
     public function getEffectivePermissions(): array
     {
         if ($this->hasRole('admin')) {
-            return ['bookings', 'services', 'history', 'settings', 'analytics', 'userMgmt'];
+            return array_merge(['bookings', 'services', 'history', 'settings', 'analytics', 'userMgmt'], config('inventory.permissions', []));
         }
 
         if (!is_null($this->custom_permissions)) {

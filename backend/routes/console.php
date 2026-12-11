@@ -10,3 +10,6 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('reminders:send')->hourly();
+
+// Inventory: flag expired batches, alert on low stock and expiring products.
+Schedule::command('inventory:check')->dailyAt('07:00')->timezone('Asia/Manila')->withoutOverlapping();

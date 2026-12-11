@@ -37,6 +37,11 @@ export const ADMIN_NAV = [
         path: '/admin/dashboard', matchPaths: ['/admin/dashboard'],
         permission: 'view-dashboard',
       },
+      {
+        id: 'reports', label: 'Reports', icon: ChartColumn,
+        path: '/admin/reports', matchPaths: ['/admin/reports'],
+        featureFlag: 'reports', isNew: true,
+      },
     ],
   },
   {
@@ -70,7 +75,7 @@ export const ADMIN_NAV = [
         path: null, matchPaths: ['/admin/services'],
         permission: 'manage-services',
         children: [
-          { id: 'services-list', label: 'Services', icon: ShoppingBag, path: '/admin/services', tab: 'services', defaultTab: true },
+          { id: 'services-list', label: 'All Services', icon: ShoppingBag, path: '/admin/services', tab: 'services', defaultTab: true },
           { id: 'offers', label: 'Offers', icon: Gift, path: '/admin/services', tab: 'offers' },
           { id: 'recipes', label: 'Service Recipes', icon: ClipboardList, path: '/admin/services', tab: 'recipes', featureFlag: 'inventory', isNew: true },
         ],
@@ -89,8 +94,8 @@ export const ADMIN_NAV = [
     ],
   },
   {
-    id: 'team',
-    label: 'Team',
+    id: 'admin',
+    label: 'Administration',
     items: [
       {
         id: 'team', label: 'Team', icon: UserCog, // formerly User Management
@@ -101,23 +106,6 @@ export const ADMIN_NAV = [
           { id: 'schedules', label: 'Schedules & Availability', icon: CalendarDays, path: '/admin/users', tab: 'schedules' },
         ],
       },
-    ],
-  },
-  {
-    id: 'insights',
-    label: 'Insights',
-    items: [
-      {
-        id: 'reports', label: 'Reports', icon: ChartColumn,
-        path: '/admin/reports', matchPaths: ['/admin/reports'],
-        featureFlag: 'reports', isNew: true,
-      },
-    ],
-  },
-  {
-    id: 'system',
-    label: 'System',
-    items: [
       {
         id: 'system', label: 'System', icon: Settings,
         path: null, matchPaths: [],

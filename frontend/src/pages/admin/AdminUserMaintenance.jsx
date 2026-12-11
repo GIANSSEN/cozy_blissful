@@ -17,7 +17,8 @@ import {
   RefreshCw, Mail, Phone, Lock, Briefcase,
   Eye, EyeOff, Check, Copy, AlertCircle, AlertTriangle, Info, Loader2, KeyRound,
   Trash2, MoreVertical, ArrowUpDown, Download, RotateCcw,
-  CalendarDays, Clock, Sun, Moon, Sunrise, Undo2, ShieldCheck
+  CalendarDays, Clock, Sun, Moon, Sunrise, Undo2, ShieldCheck,
+  Package, Boxes, Truck, Building2, ClipboardCheck, ChartColumn
 } from 'lucide-react';
 import { LuxurySelect, LuxuryDropdownMenu } from '../../components/ui/LuxuryDropdown';
 
@@ -46,12 +47,19 @@ const PERM_META = {
   settings: { label: 'Settings', desc: 'System-wide configuration', icon: SlidersHorizontal, color: '#8b5cf6' },
   analytics: { label: 'Analytics', desc: 'View KPIs & reports', icon: BarChart3, color: '#ef4444' },
   userMgmt: { label: 'User Mgmt', desc: 'Create & manage accounts', icon: Users, color: '#0ea5e9' },
+  // Inventory module (backend config/inventory.php)
+  'view-inventory': { label: 'View Stock', desc: 'See stock & do stock counts', icon: Package, color: '#059669' },
+  'manage-inventory': { label: 'Manage Stock', desc: 'Items, adjustments, orders, recipes', icon: Boxes, color: '#0d9488' },
+  'receive-deliveries': { label: 'Receive Deliveries', desc: 'Record supplier deliveries', icon: Truck, color: '#ea580c' },
+  'manage-suppliers': { label: 'Suppliers', desc: 'Add & edit suppliers', icon: Building2, color: '#7c3aed' },
+  'approve-stock-counts': { label: 'Approve Counts', desc: 'Approve stock count variances', icon: ClipboardCheck, color: '#db2777' },
+  'view-inventory-reports': { label: 'Stock Reports', desc: 'Inventory reports & CSV', icon: ChartColumn, color: '#2563eb' },
 };
 
 const INITIAL_PERMS = {
-  admin: { bookings: true, services: true, history: true, settings: true, analytics: true, userMgmt: true },
-  staff: { bookings: true, services: true, history: true, settings: false, analytics: true, userMgmt: false },
-  therapist: { bookings: true, services: false, history: false, settings: false, analytics: false, userMgmt: false },
+  admin: { bookings: true, services: true, history: true, settings: true, analytics: true, userMgmt: true, 'view-inventory': true, 'manage-inventory': true, 'receive-deliveries': true, 'manage-suppliers': true, 'approve-stock-counts': true, 'view-inventory-reports': true },
+  staff: { bookings: true, services: true, history: true, settings: false, analytics: true, userMgmt: false, 'view-inventory': true, 'manage-inventory': false, 'receive-deliveries': true, 'manage-suppliers': false, 'approve-stock-counts': false, 'view-inventory-reports': false },
+  therapist: { bookings: true, services: false, history: false, settings: false, analytics: false, userMgmt: false, 'view-inventory': false, 'manage-inventory': false, 'receive-deliveries': false, 'manage-suppliers': false, 'approve-stock-counts': false, 'view-inventory-reports': false },
 };
 
 
@@ -3174,14 +3182,14 @@ function TabRBAC({ users = [], onUsersChange, onSelectTab }) {
     } else if (template === 'staff-expanded') {
       setPerms(prev => ({
         ...prev,
-        staff: { bookings: true, services: true, history: true, settings: true, analytics: true, userMgmt: false },
+        staff: { ...prev.staff, bookings: true, services: true, history: true, settings: true, analytics: true, userMgmt: false, 'view-inventory': true, 'receive-deliveries': true },
       }));
       toast.success('Granted expanded operational access to Staff Coordinator!');
     } else if (template === 'strict') {
       setPerms(prev => ({
         ...prev,
-        staff: { bookings: true, services: false, history: false, settings: false, analytics: false, userMgmt: false },
-        therapist: { bookings: true, services: false, history: false, settings: false, analytics: false, userMgmt: false },
+        staff: { bookings: true, services: false, history: false, settings: false, analytics: false, userMgmt: false, 'view-inventory': false, 'manage-inventory': false, 'receive-deliveries': false, 'manage-suppliers': false, 'approve-stock-counts': false, 'view-inventory-reports': false },
+        therapist: { bookings: true, services: false, history: false, settings: false, analytics: false, userMgmt: false, 'view-inventory': false, 'manage-inventory': false, 'receive-deliveries': false, 'manage-suppliers': false, 'approve-stock-counts': false, 'view-inventory-reports': false },
       }));
       toast.info('Applied strict minimal access permissions!');
     }

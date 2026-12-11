@@ -27,11 +27,20 @@ class NavCountController extends Controller
     {
         $counts = Cache::remember(self::CACHE_KEY, self::CACHE_SECONDS, fn () => [
             'pendingBookings' => $this->pendingBookings(),
-            // The inventory module does not exist yet.
-            'lowStock' => 0,
+            'lowStock' => $this->lowStock(),
         ]);
 
         return response()->json($counts);
+    }
+
+    /** Active items at or below their reorder point (0 while the inventory module is off). */
+    private function lowStock(): int
+    {
+        if (! config('inventory.enabled')) {
+            return 0;
+        }
+
+        return \App\Models\InventoryItem::query()->where('is_active', true)->lowStock()->count();
     }
 
     /**

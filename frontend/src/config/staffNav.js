@@ -7,7 +7,7 @@
  */
 import {
   LayoutDashboard, CalendarCheck, Clock, CalendarDays, ShoppingCart, Users,
-  CalendarRange, Package, Boxes, Truck,
+  CalendarRange, Package, Boxes, Truck, Building2, ClipboardCheck,
 } from 'lucide-react';
 
 export const STAFF_NAV = [
@@ -62,11 +62,13 @@ export const STAFF_NAV = [
       {
         id: 'inventory', label: 'Inventory', icon: Package,
         path: null, matchPaths: ['/staff/inventory'],
-        permission: ['manage-services', 'services'],
+        permission: ['view-inventory', 'receive-deliveries', 'manage-inventory', 'manage-suppliers'],
         featureFlag: 'inventory', isNew: true,
         children: [
-          { id: 'stock-items', label: 'Stock Items', icon: Boxes, path: '/staff/inventory', tab: 'items', defaultTab: true },
-          { id: 'deliveries', label: 'Deliveries & Orders', icon: Truck, path: '/staff/inventory', tab: 'deliveries' },
+          { id: 'stock-items', label: 'Stock Items', icon: Boxes, path: '/staff/inventory', tab: 'items', defaultTab: true, permission: 'view-inventory' },
+          { id: 'deliveries', label: 'Deliveries & Orders', icon: Truck, path: '/staff/inventory', tab: 'deliveries', permission: ['view-inventory', 'receive-deliveries', 'manage-inventory'] },
+          { id: 'suppliers', label: 'Suppliers', icon: Building2, path: '/staff/inventory', tab: 'suppliers', permission: 'manage-suppliers' },
+          { id: 'stock-count', label: 'Stock Count', icon: ClipboardCheck, path: '/staff/inventory', tab: 'counts', permission: 'view-inventory' },
         ],
       },
     ],
