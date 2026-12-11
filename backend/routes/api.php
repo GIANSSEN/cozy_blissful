@@ -26,6 +26,13 @@ Route::get('/auth/facebook/callback', [SocialAuthController::class, 'callbackFac
 // PayMongo Webhook — public (signature-verified internally via PAYMONGO_WEBHOOK_SECRET)
 Route::post('/payment/webhook', [PaymentController::class, 'handleWebhook']);
 
+// Inventory module — 404 unless INVENTORY_ENABLED=true. The same endpoints are
+// served to admins and staff; each route checks its own permission.
+Route::middleware(['inventory.enabled', 'auth:sanctum'])->group(function () {
+    Route::middleware('role:admin')->prefix('admin/inventory')->name('admin.inventory.')->group(base_path('routes/inventory.php'));
+    Route::middleware('role:staff')->prefix('staff/inventory')->name('staff.inventory.')->group(base_path('routes/inventory.php'));
+});
+
 // Protected routes group
 Route::middleware('auth:sanctum')->group(function () {
     // Logout route

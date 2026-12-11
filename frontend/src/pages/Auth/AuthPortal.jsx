@@ -519,6 +519,9 @@ export default function AuthPortal({ initialTab = 'login' }) {
   const [rateLimit,  setRateLimit]  = useState(null);
   const [error,      setError]      = useState(initParams.error || null);
   const [notice,     setNotice]     = useState(() => {
+    if (location.state?.justRegistered) {
+      return '🎉 Account created! Sign in with your new password to continue.';
+    }
     if (initParams.fromCart || (initParams.email && (location.pathname === '/register' || location.state?.from_cart))) {
       return '✨ Booking details saved! Name and email pre-filled — create your password to finalize your appointment.';
     }
@@ -570,6 +573,15 @@ export default function AuthPortal({ initialTab = 'login' }) {
             : null;
     if (t) setActiveTab(t);
   }, [location.pathname]);
+
+  // ── Just registered → land on Sign In with the new email filled in ────────
+  useEffect(() => {
+    if (!location.state?.justRegistered) return;
+    if (location.state.email) setLoginEmail(location.state.email);
+    setLoginPw('');
+    setActiveTab('login');
+    setNotice('🎉 Account created! Sign in with your new password to continue.');
+  }, [location.state]);
 
   // ── Sync prefill params from URL search ───────────────────────────────────
   useEffect(() => {
@@ -1120,13 +1132,13 @@ export default function AuthPortal({ initialTab = 'login' }) {
                 Account created!
               </h3>
               <p className="text-[12.5px] text-slate-500 leading-relaxed mt-1.5 text-center">
-                Welcome to Cozy Blissful! Logged in as <strong className="text-slate-800 break-all">{registeredEmail}</strong>.
+                Welcome to Cozy Blissful! Your account <strong className="text-slate-800 break-all">{registeredEmail}</strong> is ready.
               </p>
 
               <div className="flex items-start gap-2 mt-4 p-2.5 rounded-xl bg-emerald-50 border border-emerald-100">
                 <Gift className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-px" />
                 <p className="text-[11.5px] text-emerald-800 leading-relaxed">
-                  <strong>You're all set!</strong> Your saved treatments are waiting in your sanctuary lounge.
+                  <strong>One last step:</strong> sign in with your new password to open your sanctuary lounge.
                 </p>
               </div>
 
@@ -1134,12 +1146,13 @@ export default function AuthPortal({ initialTab = 'login' }) {
                 type="button"
                 onClick={() => {
                   setSuccessModal(false);
-                  redirect('client');
+                  setError(null); setRegErrors({});
+                  navigate('/login', { replace: true, state: { email: registeredEmail, justRegistered: true } });
                 }}
                 className="w-full mt-4 py-3 min-h-[46px] rounded-xl font-black text-[14px] text-[#041e16] cursor-pointer hover:brightness-105 active:scale-[0.99] touch-manipulation transition-all flex items-center justify-center gap-2"
                 style={{ background: 'linear-gradient(135deg, #bfa15f 0%, #e8cc8a 100%)', boxShadow: '0 5px 18px rgba(191,161,95,0.4)' }}
               >
-                <span>Proceed to Client Sanctuary</span>
+                <span>Proceed to Sign In</span>
               </button>
             </motion.div>
           </div>

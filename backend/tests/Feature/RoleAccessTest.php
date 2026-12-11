@@ -34,9 +34,10 @@ class RoleAccessTest extends TestCase
             'role' => 'client',
         ]);
 
+        // Registering does not sign the user in: no token until they log in.
         $response->assertStatus(201)
+            ->assertJsonMissingPath('access_token')
             ->assertJsonStructure([
-                'access_token',
                 'role',
                 'user' => ['id', 'name', 'email']
             ])

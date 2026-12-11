@@ -20,4 +20,10 @@ class Service extends Model
         'description',
         'status',
     ];
+
+    /** The service recipe: back-bar products one booking of this service uses. */
+    public function recipeLines(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ServiceItemUsage::class);
+    }
 }

@@ -18,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
             'throttle.login' => \App\Http\Middleware\RateLimitLogin::class,
             'throttle.register' => \App\Http\Middleware\RateLimitRegister::class,
+            'inventory.enabled' => \App\Http\Middleware\EnsureInventoryEnabled::class,
+            'can.any' => \App\Http\Middleware\RequireAnyPermission::class,
         ]);
 
         // Add global security headers middleware

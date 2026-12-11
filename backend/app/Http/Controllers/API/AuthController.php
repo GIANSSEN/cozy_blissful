@@ -233,8 +233,7 @@ class AuthController extends Controller
             // Hardcode client role for public registration to prevent privilege escalation
             $user->assignRole('client');
 
-            // Create token with expiration
-            $token = $user->createToken('auth_token', ['*'], now()->addDays(7))->plainTextToken;
+            // No token is issued here: a new account must sign in through /login first.
 
             // Log successful registration
             Log::info('New user registered', [
@@ -252,9 +251,7 @@ class AuthController extends Controller
             }
 
             return response()->json([
-                'message' => 'Registration successful',
-                'access_token' => $token,
-                'token_type' => 'Bearer',
+                'message' => 'Registration successful. Please sign in to continue.',
                 'role' => 'client',
                 'user' => [
                     'id' => $user->id,

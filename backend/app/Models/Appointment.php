@@ -36,6 +36,8 @@ class Appointment extends Model
         'paid_at' => 'datetime',
         'checkout_started_at' => 'datetime',
         'amount_paid' => 'decimal:2',
+        'inventory_deducted_at' => 'datetime',
+        'inventory_shortfall' => 'boolean',
     ];
 
     /**

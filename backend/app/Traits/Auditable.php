@@ -35,6 +35,13 @@ trait Auditable
                 'Service'     => 'Service Catalog',
                 'User'        => 'User Account',
                 'TherapistAvailability' => 'Therapist Schedule',
+                'InventoryItem'  => 'Inventory Item ' . ($model->sku ?? '#' . $model->id),
+                'InventoryBatch' => 'Inventory Batch #' . $model->id,
+                'StockMovement'  => 'Stock Movement #' . $model->id,
+                'PurchaseOrder'  => 'Purchase Order ' . ($model->po_number ?? '#' . $model->id),
+                'Delivery'       => 'Delivery ' . ($model->delivery_no ?? '#' . $model->id),
+                'StockCount'     => 'Stock Count ' . ($model->count_no ?? '#' . $model->id),
+                'ServiceItemUsage' => 'Service Recipe',
                 default       => $modelName,
             };
 
@@ -43,6 +50,9 @@ trait Auditable
                 'Service'     => 'Services',
                 'User'        => 'User Management',
                 'TherapistAvailability' => 'Schedule',
+                'Supplier', 'InventoryItem', 'InventoryBatch', 'StockMovement', 'ServiceItemUsage',
+                'PurchaseOrder', 'PurchaseOrderLine', 'Delivery', 'DeliveryLine',
+                'StockCount', 'StockCountLine' => 'Inventory',
                 default       => 'System',
             };
 

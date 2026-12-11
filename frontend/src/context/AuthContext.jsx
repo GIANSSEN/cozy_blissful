@@ -147,19 +147,16 @@ export const AuthProvider = ({ children }) => {
 
   const register = async (name, email, password, passwordConfirmation) => {
     try {
+      // Registration only creates the account — the user is NOT signed in.
+      // They must log in through the Sign In form before reaching their portal.
       const res = await API.post('/register', {
         name,
         email,
         password,
         password_confirmation: passwordConfirmation
       });
-      const { access_token, role: userRole, user: userData, permissions: userPerms } = res.data;
 
-      setToken(access_token);
-      localStorage.setItem('token', access_token);
-      persistUser(userData, userRole, userPerms);
-
-      return { success: true, role: userRole };
+      return { success: true, role: res.data?.role, message: res.data?.message };
     } catch (err) {
       const status = err.response?.status;
       if (status === 429) {

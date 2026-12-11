@@ -569,7 +569,11 @@ class TherapistController extends Controller
         return $rows ? $rows->sortBy('datetime')->first() : null;
     }
 
-    /** End of a session: treatments run back to back from the start time. */
+    /**
+     * End of a session: treatments run back to back from the start time.
+     *
+     * @param  Collection<int, Appointment>  $group
+     */
     private function windowEnd(Collection $group): Carbon
     {
         return SessionWindow::end($group);

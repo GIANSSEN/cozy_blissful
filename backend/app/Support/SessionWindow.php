@@ -35,7 +35,12 @@ class SessionWindow
             ->orderBy('datetime')->orderBy('id')->get();
     }
 
-    /** Rows that still count (cancelled treatments are ignored unless everything is cancelled). */
+    /**
+     * Rows that still count (cancelled treatments are ignored unless everything is cancelled).
+     *
+     * @param  Collection<int, Appointment>  $rows
+     * @return Collection<int, Appointment>
+     */
     public static function live(Collection $rows): Collection
     {
         $live = $rows->reject(fn (Appointment $a) => $a->status === 'Cancelled');
@@ -48,22 +53,29 @@ class SessionWindow
         return max(15, (int) ($a->service->duration ?? 60));
     }
 
+    /** @param  Collection<int, Appointment>  $rows */
     public static function duration(Collection $rows): int
     {
         return (int) self::live($rows)->sum(fn (Appointment $a) => self::minutes($a));
     }
 
+    /** @param  Collection<int, Appointment>  $rows */
     public static function start(Collection $rows): Carbon
     {
         return Carbon::parse(self::live($rows)->min('datetime'));
     }
 
+    /** @param  Collection<int, Appointment>  $rows */
     public static function end(Collection $rows): Carbon
     {
         return self::start($rows)->addMinutes(self::duration($rows));
     }
 
-    /** Overall status of a booking. */
+    /**
+     * Overall status of a booking.
+     *
+     * @param  Collection<int, Appointment>  $rows
+     */
     public static function status(Collection $rows): string
     {
         $live = $rows->reject(fn ($a) => $a->status === 'Cancelled');
@@ -99,6 +111,8 @@ class SessionWindow
     /**
      * The first session of $therapistId overlapping [start, end), ignoring the rows in
      * $ignoreIds (and the rest of their bookings). Returns its rows, or null.
+     *
+     * @return Collection<int, Appointment>|null
      */
     public static function therapistConflict(int $therapistId, Carbon $start, Carbon $end, array $ignoreIds = []): ?Collection
     {
@@ -107,7 +121,11 @@ class SessionWindow
             ->whereIn('status', self::BLOCKING)
             ->whereBetween('datetime', [$start->copy()->startOfDay()->subDay(), $end->copy()->endOfDay()]);
 
-        return self::firstOverlap(self::sessions($query), $start, $end, self::expandIgnore($ignoreIds));
+        $ignore = self::expandIgnore($ignoreIds);
+
+        return self::sessions($query)
+            ->reject(fn (Collection $rows) => $rows->pluck('id')->intersect($ignore)->isNotEmpty())
+            ->first(fn (Collection $rows) => $start->lt(self::end($rows)) && $end->gt(self::start($rows)));
     }
 
     /** Number of other active sessions overlapping [start, end) salon-wide. */
@@ -131,13 +149,6 @@ class SessionWindow
         $close = $start->copy()->setTime(self::CLOSE_HOUR, 0);
 
         return $start->gte($open) && $end->lte($close);
-    }
-
-    private static function firstOverlap(Collection $sessions, Carbon $start, Carbon $end, array $ignore): ?Collection
-    {
-        return $sessions
-            ->reject(fn (Collection $rows) => $rows->pluck('id')->intersect($ignore)->isNotEmpty())
-            ->first(fn (Collection $rows) => $start->lt(self::end($rows)) && $end->gt(self::start($rows)));
     }
 
     /** An ignored row means its whole booking is ignored. */
