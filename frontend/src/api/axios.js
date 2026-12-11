@@ -86,9 +86,23 @@ API.get = function (url, config = {}) {
   return requestPromise;
 };
 
+/**
+ * Fired on window after any successful change to an appointment (status, assign,
+ * reschedule, payment, new booking), so live counters such as the admin sidebar
+ * badge can refresh at once instead of waiting for their next poll.
+ */
+export const BOOKINGS_CHANGED_EVENT = 'cb:bookings-changed';
+const BOOKING_MUTATION_RE = /\/(appointments|booking)(\/|$|\?)/;
+
 // Response interceptor to catch unauthorized responses (like expired tokens)
 API.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = (response.config?.method || 'get').toLowerCase();
+    if (method !== 'get' && BOOKING_MUTATION_RE.test(response.config?.url || '') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(BOOKINGS_CHANGED_EVENT));
+    }
+    return response;
+  },
   (error) => {
     if (error.response && error.response.status === 401) {
       // Clear token and user storage upon token invalidation/expiry

@@ -50,6 +50,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Group 1: /admin/* -> Admin only
     Route::middleware('role:admin')->prefix('admin')->group(function () {
         Route::get('/dashboard', [AdminController::class, 'index']);
+        Route::get('/nav-counts', [\App\Http\Controllers\API\NavCountController::class, 'index']);
         Route::get('/appointments', [AdminController::class, 'getAppointments']);
         Route::get('/history', [AdminController::class, 'getHistory']);
         Route::post('/appointments/{id}/assign', [AdminController::class, 'assignTherapist']);

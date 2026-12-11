@@ -19,6 +19,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // The admin sidebar badge (GET /api/admin/nav-counts) is cached for 30 s;
+        // drop it whenever an appointment changes so a status change shows at once.
+        $forgetNavCounts = fn () => \Illuminate\Support\Facades\Cache::forget(\App\Http\Controllers\API\NavCountController::CACHE_KEY);
+        \App\Models\Appointment::saved($forgetNavCounts);
+        \App\Models\Appointment::deleted($forgetNavCounts);
+
         \Illuminate\Support\Facades\RateLimiter::for('booking-creation', function (\Illuminate\Http\Request $request) {
             // Maximum 5 booking attempts per 5 minutes per user / IP address
             return \Illuminate\Cache\RateLimiting\Limit::perMinutes(5, 5)

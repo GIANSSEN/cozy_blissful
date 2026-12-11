@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Sidebar from '../../components/Sidebar';
 import Breadcrumbs from '../../components/nav/Breadcrumbs';
 import { ADMIN_NAV } from '../../config/adminNav';
+import useNavCounts from '../../hooks/useNavCounts';
 import {
   Menu, Search, LogOut, Home, X, Settings, Sun, Moon,
   Bell, ChevronRight, Clock, ArrowLeft, User as UserIcon,
@@ -110,6 +111,9 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
   const notifRef = useRef(null);
 
   const isDark = theme === 'dark';
+
+  /* Sidebar badges (pending bookings, low stock) — polled, paused while the tab is hidden. */
+  const { counts: navCounts } = useNavCounts('/admin/nav-counts', { enabled: String(role || '').toLowerCase() === 'admin' });
 
   /* Pages outside the menu (e.g. /admin/staff) still get "Admin / <title>". */
   const fallbackCrumbs = useMemo(() => ['Admin', title], [title]);
@@ -276,6 +280,7 @@ const AdminLayout = ({ children, title = 'Admin', subtitle, icon: PageIcon, sear
         isOpen={mobileSidebarOpen}
         onClose={() => setMobileSidebarOpen(false)}
         onOpen={() => setMobileSidebarOpen(true)}
+        counts={navCounts}
       />
 
       {/* ── Right canvas ── */}
